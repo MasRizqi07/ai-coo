@@ -1,8 +1,4 @@
-interface ValueObjectProps {
-  [index: string]: any;
-}
-
-export abstract class ValueObject<T extends ValueObjectProps> {
+export abstract class ValueObject<T extends object> {
   public readonly props: T;
 
   constructor(props: T) {
@@ -10,10 +6,7 @@ export abstract class ValueObject<T extends ValueObjectProps> {
   }
 
   public equals(vo?: ValueObject<T>): boolean {
-    if (vo === null || vo === undefined) {
-      return false;
-    }
-    if (vo.props === undefined) {
+    if (vo === null || vo === undefined || vo.props === undefined) {
       return false;
     }
     return JSON.stringify(this.props) === JSON.stringify(vo.props);

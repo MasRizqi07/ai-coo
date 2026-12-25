@@ -83,14 +83,26 @@ describe('Global Auth Guard (isolated e2e)', () => {
     return request(app.getHttpServer()).get('/sales').expect(401);
   });
 
+  it('/sales (GET) should return 401 when JWT claims are incomplete', () => {
+    (jwtService.verifyAsync as jest.Mock).mockResolvedValueOnce({
+      companyId: 'test-123',
+      userId: 'legacy-missing-sub-and-role',
+    });
+    return request(app.getHttpServer())
+      .get('/sales')
+      .set('Authorization', 'Bearer incomplete-token')
+      .expect(401);
+  });
+
   it('/health (GET) should return 200 without token because it is public', () => {
     return request(app.getHttpServer()).get('/health').expect(200);
   });
 
   it('/sales (GET) should return 200 WITH valid token', () => {
     (jwtService.verifyAsync as jest.Mock).mockResolvedValueOnce({
+      sub: 'user-1',
       companyId: 'test-123',
-      userId: 'user-1',
+      role: 'OWNER',
     });
     return request(app.getHttpServer())
       .get('/sales')
@@ -100,8 +112,9 @@ describe('Global Auth Guard (isolated e2e)', () => {
 
   it('/products (GET) should return 200 WITH valid token', () => {
     (jwtService.verifyAsync as jest.Mock).mockResolvedValueOnce({
+      sub: 'user-1',
       companyId: 'test-123',
-      userId: 'user-1',
+      role: 'OWNER',
     });
     return request(app.getHttpServer())
       .get('/products')
@@ -111,8 +124,9 @@ describe('Global Auth Guard (isolated e2e)', () => {
 
   it('/dashboard/stats (GET) should return 200 WITH valid token', () => {
     (jwtService.verifyAsync as jest.Mock).mockResolvedValueOnce({
+      sub: 'user-1',
       companyId: 'test-123',
-      userId: 'user-1',
+      role: 'OWNER',
     });
     return request(app.getHttpServer())
       .get('/dashboard/stats')

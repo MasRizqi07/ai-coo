@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# `@ai-coo/web`: Next.js 15 App Router Frontend
 
-## Getting Started
+Aplikasi web **AI COO** menggunakan **Next.js 15.5 (App Router)**, **React 19**, **Tailwind CSS v4**, dan sistem desain **Nusantara Ledger** (Dual-Theme Dark & Light terverifikasi WCAG 2.2 AA).
 
-First, run the development server:
+---
+
+## Struktur Rute (`src/app/`)
+
+| Rute | Akses | Deskripsi |
+| :--- | :---: | :--- |
+| `/` | Publik | Landing page asimetris + pratinjau interaktif 3-tab (`Data Contoh`). |
+| `/privacy`, `/terms` | Publik | Halaman Kebijakan Privasi & Syarat Layanan. |
+| `/login`, `/register` | Publik | Autentikasi role-aware (`OWNER` -> `/dashboard`, `STAFF` -> `/sales`). |
+| `/dashboard` | `OWNER` | KPI harian WIB, grafik `7H/14H/30H` + toggle Tabel, Tindakan Segera, AI Briefing. |
+| `/sales` | `OWNER`, `STAFF` | Kasir POS cepat (`F2`, `Ctrl+Enter`), scan barcode/SKU, diskon, park order, struk thermal & WA. |
+| `/sales/history` | `OWNER`, `STAFF` | Riwayat transaksi WIB, ekspor CSV aman, Drawer detail, pelunasan kasbon, Void (`OWNER`). |
+| `/shifts` | `OWNER`, `STAFF` | Status shift aktif & Z-Report (riwayat seluruh shift khusus `OWNER`). |
+| `/products` | `OWNER`, `STAFF` | Katalog produk, margin HPP, restok (`?restock=`), stok opname, Drawer kartu mutasi stok. |
+| `/customers` | `OWNER`, `STAFF` | Direktori CRM, tier VIP/Loyal, saldo kasbon, filter `"Ada Kasbon"`, tagih WA. |
+| `/expenses` | `OWNER`, `STAFF` | Pencatatan pengeluaran operasional (tautan otomatis ke kas shift untuk `CASH`). |
+| `/insights` | `OWNER` | Briefing AI COO tersimpan, checklist eksekusi server-persisted, tabel kecepatan produk 30 hari. |
+| `/settings` | `OWNER`, `STAFF` | Tab Profil & Struk, Tim & Kasir (`OWNER`), Tampilan & Sistem (`ThemeToggle`, `/health`, Rebuild CQRS). |
+
+---
+
+## Perintah Penting
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Development server (port 3000)
+pnpm --filter @ai-coo/web dev
+
+# Typecheck & Lint
+pnpm --filter @ai-coo/web typecheck
+pnpm --filter @ai-coo/web lint
+
+# Component & Utility Tests (Vitest + Testing Library)
+pnpm --filter @ai-coo/web test
+
+# Production Build & Start
+pnpm --filter @ai-coo/web build
+pnpm --filter @ai-coo/web start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Referensi desain dan komponen tersedia di [DESIGN.md](../../DESIGN.md) dan [Design_System.md](../../Design_System.md).

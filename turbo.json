@@ -5,6 +5,12 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
+    "@ai-coo/database#build": {
+      "cache": false
+    },
+    "@ai-coo/eslint-config#build": {
+      "outputs": []
+    },
     "dev": {
       "dependsOn": ["^build"],
       "persistent": true,

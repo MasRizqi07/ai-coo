@@ -36,37 +36,100 @@ enum PaymentMethod {
   KASBON
 }
 
-model Company {
-  id           String       @id @default(uuid())
-  name         String
-  businessType BusinessType
-  phone        String?
-  address      String?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+}
 
-  users     User[]
-  customers Customer[]
-  products  Product[]
-  sales     Sale[]
-  insights  Insight[]
+enum PaymentStatus {
+  PAID
+  UNPAID
+  PARTIAL
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum InventoryMovementType {
+  SALE
+  VOID_RESTORE
+  RESTOCK
+  ADJUSTMENT
+  STOCK_OPNAME
+}
+
+enum ExpenseCategory {
+  BAHAN_BAKU
+  OPERASIONAL
+  GAJI
+  UTILITAS
+  LAINNYA
+}
+
+enum ActionExecutionStatus {
+  PENDING
+  COMPLETED
+  DISMISSED
+}
+
+model Company {
+  id                    String       @id @default(uuid())
+  name                  String
+  businessType          BusinessType
+  phone                 String?
+  address               String?
+  receiptFooter         String?      @map("receipt_footer")
+  taxRatePct            Decimal      @default(0) @map("tax_rate_pct") @db.Decimal(5, 2)
+  defaultLowStockLevel  Int          @default(10) @map("default_low_stock_level")
+  defaultKasbonLimit    Decimal?     @map("default_kasbon_limit") @db.Decimal(12, 2)
+  onboardingCompletedAt DateTime?    @map("onboarding_completed_at")
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  users                  User[]
+  customers              Customer[]
+  products               Product[]
+  sales                  Sale[]
+  insights               Insight[]
+  shifts                 CashierShift[]
+  kasbonPayments         KasbonPayment[]
+  inventoryMovements     InventoryMovement[]
+  expenses               Expense[]
+  actionExecutions       InsightActionExecution[]
+  auditLogs              AuditLog[]
+  dailySalesSummaries    DailySalesSummary[]
+  productVelocities      ProductVelocityDaily[]
+  dailyCashflowSummaries DailyCashflowSummary[]
+  projectionCheckpoints  ProjectionCheckpoint[]
 
   @@map("companies")
 }
 
 model User {
-  id           String   @id @default(uuid())
-  companyId    String   @map("company_id")
-  email        String   @unique
-  passwordHash String   @map("password_hash")
+  id           String    @id @default(uuid())
+  companyId    String    @map("company_id")
+  email        String    @unique
+  passwordHash String    @map("password_hash")
   name         String
-  role         Role     @default(STAFF)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  role         Role      @default(STAFF)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company            Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shifts             CashierShift[]           @relation("OpenedShifts")
+  closedShifts       CashierShift[]           @relation("ClosedShifts")
+  cashierSales       Sale[]                   @relation("CashierSales")
+  expenses           Expense[]
+  inventoryMovements InventoryMovement[]
+  actionExecutions   InsightActionExecution[]
+  auditLogs          AuditLog[]
 
   @@index([companyId])
+  @@index([companyId, isActive])
   @@map("users")
 }
 
@@ -76,7 +139,9 @@ model Customer {
   name           String
   phone          String?
   email          String?
+  address        String?
   totalSpent     Decimal   @default(0) @map("total_spent") @db.Decimal(12, 2)
+  kasbonBalance  Decimal   @default(0) @map("kasbon_balance") @db.Decimal(12, 2)
   lastPurchaseAt DateTime? @map("last_purchase_at")
   deletedAt      DateTime? @map("deleted_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -95,49 +160,74 @@ model Product {
   companyId     String    @map("company_id")
   name          String
   sku           String?
+  barcode       String?
+  unit          String    @default("pcs")
   category      String?   @default("Umum")
   price         Decimal   @db.Decimal(12, 2)
+  costPrice     Decimal?  @map("cost_price") @db.Decimal(12, 2)
   stockQuantity Int       @default(0) @map("stock_quantity")
   minStockLevel Int       @default(10) @map("min_stock_level")
   deletedAt     DateTime? @map("deleted_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  saleItems SaleItem[]
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  saleItems  SaleItem[]
+  velocities ProductVelocityDaily[]
+  movements  InventoryMovement[]
 
   @@index([companyId])
   @@index([companyId, deletedAt])
+  @@index([companyId, barcode])
   @@map("products")
 }
 
 model Sale {
-  id            String        @id @default(uuid())
-  companyId     String        @map("company_id")
-  customerId    String?       @map("customer_id")
-  amount        Decimal       @db.Decimal(12, 2)
-  paymentMethod PaymentMethod @default(CASH) @map("payment_method")
-  paidAmount    Decimal?      @map("paid_amount") @db.Decimal(12, 2)
-  changeAmount  Decimal?      @map("change_amount") @db.Decimal(12, 2)
-  notes         String?
-  date          DateTime      @default(now())
-  createdAt     DateTime      @default(now()) @map("created_at")
+  id             String        @id @default(uuid())
+  companyId      String        @map("company_id")
+  customerId     String?       @map("customer_id")
+  shiftId        String?       @map("shift_id")
+  cashierId      String?       @map("cashier_id")
+  receiptNumber  String?       @map("receipt_number")
+  subtotalAmount Decimal?      @map("subtotal_amount") @db.Decimal(12, 2)
+  discountAmount Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxAmount      Decimal       @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  amount         Decimal       @db.Decimal(12, 2)
+  paymentMethod  PaymentMethod @default(CASH) @map("payment_method")
+  status         SaleStatus    @default(COMPLETED)
+  paymentStatus  PaymentStatus @default(PAID) @map("payment_status")
+  paidAmount     Decimal?      @map("paid_amount") @db.Decimal(12, 2)
+  changeAmount   Decimal?      @map("change_amount") @db.Decimal(12, 2)
+  dueDate        DateTime?     @map("due_date")
+  voidedAt       DateTime?     @map("voided_at")
+  voidReason     String?       @map("void_reason")
+  notes          String?
+  date           DateTime      @default(now())
+  createdAt      DateTime      @default(now()) @map("created_at")
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  items    SaleItem[]
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  shift          CashierShift?   @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  cashier        User?           @relation("CashierSales", fields: [cashierId], references: [id], onDelete: SetNull)
+  items          SaleItem[]
+  kasbonPayments KasbonPayment[]
 
   @@index([companyId])
+  @@index([companyId, date])
+  @@index([companyId, status])
   @@index([customerId])
+  @@index([shiftId])
+  @@index([cashierId])
   @@map("sales")
 }
 
 model SaleItem {
-  id         String   @id @default(uuid())
-  saleId     String   @map("sale_id")
-  productId  String?  @map("product_id") // Null if product is deleted to preserve history
-  quantity   Int
-  priceAtSale Decimal @map("price_at_sale") @db.Decimal(12, 2)
+  id          String   @id @default(uuid())
+  saleId      String   @map("sale_id")
+  productId   String?  @map("product_id")
+  quantity    Int
+  priceAtSale Decimal  @map("price_at_sale") @db.Decimal(12, 2)
+  costAtSale  Decimal? @map("cost_at_sale") @db.Decimal(12, 2)
 
   sale    Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -147,15 +237,235 @@ model SaleItem {
   @@map("sale_items")
 }
 
-model Insight {
-  id          String      @id @default(uuid())
-  companyId   String      @map("company_id")
-  type        InsightType
-  content     Json // The insight payload (AI generated)
-  generatedAt DateTime    @default(now()) @map("generated_at")
+model KasbonPayment {
+  id               String        @id @default(uuid())
+  companyId        String        @map("company_id")
+  saleId           String        @map("sale_id")
+  shiftId          String?       @map("shift_id")
+  recordedByUserId String?       @map("recorded_by_user_id")
+  amount           Decimal       @db.Decimal(12, 2)
+  paymentMethod    PaymentMethod @default(CASH) @map("payment_method")
+  notes            String?
+  paidAt           DateTime      @default(now()) @map("paid_at")
+  voidedAt         DateTime?     @map("voided_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sale    Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  shift   CashierShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([saleId])
+  @@index([shiftId])
+  @@map("kasbon_payments")
+}
+
+model CashierShift {
+  id               String      @id @default(uuid())
+  companyId        String      @map("company_id")
+  userId           String      @map("user_id")
+  closedByUserId   String?     @map("closed_by_user_id")
+  openingFloat     Decimal     @map("opening_float") @db.Decimal(12, 2)
+  expectedCash     Decimal?    @map("expected_cash") @db.Decimal(12, 2)
+  actualCash       Decimal?    @map("actual_cash") @db.Decimal(12, 2)
+  discrepancy      Decimal?    @db.Decimal(12, 2)
+  qrisTotal        Decimal?    @map("qris_total") @db.Decimal(12, 2)
+  transferTotal    Decimal?    @map("transfer_total") @db.Decimal(12, 2)
+  kasbonTotal      Decimal?    @map("kasbon_total") @db.Decimal(12, 2)
+  cashExpenseTotal Decimal?    @map("cash_expense_total") @db.Decimal(12, 2)
+  voidTotal        Decimal?    @map("void_total") @db.Decimal(12, 2)
+  notes            String?
+  status           ShiftStatus @default(OPEN)
+  openedAt         DateTime    @default(now()) @map("opened_at")
+  closedAt         DateTime?   @map("closed_at")
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user           User            @relation("OpenedShifts", fields: [userId], references: [id], onDelete: Cascade)
+  closedBy       User?           @relation("ClosedShifts", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  sales          Sale[]
+  kasbonPayments KasbonPayment[]
+  expenses       Expense[]
+
+  @@index([companyId, status])
+  @@index([userId])
+  @@map("cashier_shifts")
+}
+
+model InventoryMovement {
+  id            String                @id @default(uuid())
+  companyId     String                @map("company_id")
+  productId     String                @map("product_id")
+  type          InventoryMovementType
+  quantityDelta Int                   @map("quantity_delta")
+  stockBefore   Int                   @map("stock_before")
+  stockAfter    Int                   @map("stock_after")
+  unitCost      Decimal?              @map("unit_cost") @db.Decimal(12, 2)
+  referenceId   String?               @map("reference_id")
+  notes         String?
+  actorUserId   String?               @map("actor_user_id")
+  createdAt     DateTime              @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  actor   User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, productId, createdAt])
+  @@index([companyId, createdAt])
+  @@map("inventory_movements")
+}
+
+model Expense {
+  id               String          @id @default(uuid())
+  companyId        String          @map("company_id")
+  shiftId          String?         @map("shift_id")
+  recordedByUserId String?         @map("recorded_by_user_id")
+  category         ExpenseCategory @default(OPERASIONAL)
+  amount           Decimal         @db.Decimal(12, 2)
+  paymentMethod    PaymentMethod   @default(CASH) @map("payment_method")
+  description      String
+  businessDateWib  String          @map("business_date_wib")
+  occurredAt       DateTime        @default(now()) @map("occurred_at")
+  deletedAt        DateTime?       @map("deleted_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shift      CashierShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  recordedBy User?         @relation(fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, businessDateWib])
+  @@index([companyId, deletedAt])
+  @@index([shiftId])
+  @@map("expenses")
+}
+
+model DailySalesSummary {
+  id              String   @id @default(uuid())
+  companyId       String   @map("company_id")
+  businessDateWib String   @map("business_date_wib")
+  grossRevenue    Decimal  @default(0) @map("gross_revenue") @db.Decimal(14, 2)
+  netRevenue      Decimal  @default(0) @map("net_revenue") @db.Decimal(14, 2)
+  grossCost       Decimal  @default(0) @map("gross_cost") @db.Decimal(14, 2)
+  cashTotal       Decimal  @default(0) @map("cash_total") @db.Decimal(14, 2)
+  qrisTotal       Decimal  @default(0) @map("qris_total") @db.Decimal(14, 2)
+  transferTotal   Decimal  @default(0) @map("transfer_total") @db.Decimal(14, 2)
+  kasbonTotal     Decimal  @default(0) @map("kasbon_total") @db.Decimal(14, 2)
+  voidTotal       Decimal  @default(0) @map("void_total") @db.Decimal(14, 2)
+  txCount         Int      @default(0) @map("tx_count")
+  voidCount       Int      @default(0) @map("void_count")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, businessDateWib])
+  @@index([companyId, businessDateWib])
+  @@map("daily_sales_summaries")
+}
+
+model ProductVelocityDaily {
+  id              String   @id @default(uuid())
+  companyId       String   @map("company_id")
+  productId       String   @map("product_id")
+  businessDateWib String   @map("business_date_wib")
+  unitsSold       Int      @default(0) @map("units_sold")
+  revenue         Decimal  @default(0) @db.Decimal(14, 2)
+  costTotal       Decimal  @default(0) @map("cost_total") @db.Decimal(14, 2)
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, productId, businessDateWib])
+  @@index([companyId, businessDateWib])
+  @@map("product_velocity_daily")
+}
+
+model DailyCashflowSummary {
+  id                String   @id @default(uuid())
+  companyId         String   @map("company_id")
+  businessDateWib   String   @map("business_date_wib")
+  cashIn            Decimal  @default(0) @map("cash_in") @db.Decimal(14, 2)
+  qrisIn            Decimal  @default(0) @map("qris_in") @db.Decimal(14, 2)
+  transferIn        Decimal  @default(0) @map("transfer_in") @db.Decimal(14, 2)
+  kasbonIssued      Decimal  @default(0) @map("kasbon_issued") @db.Decimal(14, 2)
+  kasbonCollected   Decimal  @default(0) @map("kasbon_collected") @db.Decimal(14, 2)
+  expenseCashOut    Decimal  @default(0) @map("expense_cash_out") @db.Decimal(14, 2)
+  expenseNonCashOut Decimal  @default(0) @map("expense_non_cash_out") @db.Decimal(14, 2)
+  netCashflow       Decimal  @default(0) @map("net_cashflow") @db.Decimal(14, 2)
+  netProfitEstimate Decimal  @default(0) @map("net_profit_estimate") @db.Decimal(14, 2)
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, businessDateWib])
+  @@index([companyId, businessDateWib])
+  @@map("daily_cashflow_summaries")
+}
+
+model ProjectionCheckpoint {
+  companyId       String   @map("company_id")
+  name            String
+  lastProcessedAt DateTime @default(now()) @map("last_processed_at")
+  metadata        Json?
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, name])
+  @@map("projection_checkpoints")
+}
+
+model Insight {
+  id               String      @id @default(uuid())
+  companyId        String      @map("company_id")
+  type             InsightType
+  content          Json
+  modelUsed        String?     @map("model_used")
+  promptTokens     Int?        @map("prompt_tokens")
+  completionTokens Int?        @map("completion_tokens")
+  generatedAt      DateTime    @default(now()) @map("generated_at")
+
+  company          Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actionExecutions InsightActionExecution[]
+
   @@index([companyId])
+  @@index([companyId, generatedAt])
   @@map("insights")
+}
+
+model InsightActionExecution {
+  id                String                @id @default(uuid())
+  companyId         String                @map("company_id")
+  insightId         String                @map("insight_id")
+  actionIndex       Int                   @map("action_index")
+  status            ActionExecutionStatus @default(PENDING)
+  completedByUserId String?               @map("completed_by_user_id")
+  completedAt       DateTime?             @map("completed_at")
+  notes             String?
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  insight     Insight @relation(fields: [insightId], references: [id], onDelete: Cascade)
+  completedBy User?   @relation(fields: [completedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([insightId, actionIndex])
+  @@index([companyId, insightId])
+  @@map("insight_action_executions")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  actorUserId String?  @map("actor_user_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actor   User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entityType, entityId])
+  @@map("audit_logs")
 }

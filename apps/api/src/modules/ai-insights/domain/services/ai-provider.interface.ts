@@ -1,8 +1,15 @@
+export interface AIProviderResult {
+  content: string;
+  modelUsed: string;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+}
+
 export interface IAIProvider {
-  /**
-   * Generates insight payload using OpenAI.
-   */
-  generateInsight(prompt: string, schema?: Record<string, unknown>): Promise<string>;
+  generateInsight(
+    prompt: string,
+    schema?: Record<string, unknown>,
+  ): Promise<string | AIProviderResult>;
 }
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');

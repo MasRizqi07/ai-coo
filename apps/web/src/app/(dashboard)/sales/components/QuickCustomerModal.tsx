@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import { UserPlus } from 'lucide-react';
+import { Customer } from '@ai-coo/shared-types';
 import { Modal } from '../../../../components/ui/Modal';
 import { Button } from '../../../../components/ui/Button';
 import { Input } from '../../../../components/ui/Input';
@@ -11,7 +13,7 @@ import { toast } from 'sonner';
 interface QuickCustomerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCustomerCreated?: (newCustomerName: string) => void;
+  onCustomerCreated: (customer: Customer) => void;
 }
 
 export function QuickCustomerModal({
@@ -20,70 +22,74 @@ export function QuickCustomerModal({
   onCustomerCreated,
 }: QuickCustomerModalProps) {
   const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setError('');
     setLoading(true);
-    const formData = new FormData(e.currentTarget);
-    const name = formData.get('name') as string;
 
+    const formData = new FormData(e.currentTarget);
     const res = await createCustomerAction(formData);
-    if (res.success) {
-      toast.success(`Pelanggan "${name}" berhasil ditambahkan!`);
-      onCustomerCreated?.(name);
+    setLoading(false);
+
+    if (res.success && res.customer) {
+      toast.success(`Pelanggan ${res.customer.name} berhasil ditambahkan.`);
+      onCustomerCreated(res.customer);
       onClose();
     } else {
-      toast.error(res.error || 'Gagal menambahkan pelanggan');
+      setError(res.error || 'Gagal menambahkan pelanggan.');
     }
-    setLoading(false);
   }
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Tambah Pelanggan Cepat"
-      description="Daftarkan pelanggan baru ke database CRM toko Anda."
       maxWidth="sm"
+      title="Tambah Pelanggan Cepat"
+      description="Pelanggan baru langsung terpilih untuk transaksi kasir saat ini."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] p-3 text-xs font-medium text-danger"
+          >
+            {error}
+          </div>
+        )}
+
         <div className="space-y-1.5">
-          <Label htmlFor="quick-name" required>
-            Nama Lengkap
+          <Label htmlFor="qc-name" required>
+            Nama Pelanggan
           </Label>
-          <Input
-            id="quick-name"
-            name="name"
-            placeholder="Contoh: Bu Ratna"
-            required
-            autoFocus
-          />
+          <Input id="qc-name" name="name" placeholder="Contoh: Ibu Siti" required />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="quick-phone">Nomor WhatsApp (Opsional)</Label>
+          <Label htmlFor="qc-phone">Nomor WhatsApp</Label>
           <Input
-            id="quick-phone"
+            id="qc-phone"
             name="phone"
-            placeholder="08123456789"
+            type="tel"
+            placeholder="081234567890"
+            helperText="Gunakan format 08... atau 628... untuk kirim struk WA."
           />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="quick-address">Alamat / Meja (Opsional)</Label>
-          <Input
-            id="quick-address"
-            name="address"
-            placeholder="Contoh: Meja 3 / Jl. Melati No. 5"
-          />
+          <Label htmlFor="qc-address">Alamat (Opsional)</Label>
+          <Input id="qc-address" name="address" placeholder="Jl. Merdeka No. 12" />
         </div>
 
-        <div className="flex gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={onClose} disabled={loading} className="flex-1">
+        <div className="flex justify-end gap-2.5 pt-2 border-t border-line">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={loading}>
             Batal
           </Button>
-          <Button type="submit" variant="primary" loading={loading} className="flex-2 font-bold">
-            Simpan Pelanggan
+          <Button type="submit" variant="primary" loading={loading}>
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span>Simpan &amp; Pilih</span>
           </Button>
         </div>
       </form>

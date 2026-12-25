@@ -9,9 +9,9 @@ export function Skeleton({ className, shimmer = true, ...props }: SkeletonProps)
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-xl bg-slate-800/60',
+        'relative overflow-hidden rounded-xl bg-elevated',
         shimmer &&
-          'after:absolute after:inset-0 after:-translate-x-full after:animate-[shimmer_2s_infinite] after:bg-linear-to-r after:from-transparent after:via-slate-700/30 after:to-transparent',
+          'after:absolute after:inset-0 after:-translate-x-full after:animate-[shimmer_2.2s_infinite] after:bg-linear-to-r after:from-transparent after:via-ink/10 after:to-transparent',
         className,
       )}
       {...props}
@@ -19,15 +19,12 @@ export function Skeleton({ className, shimmer = true, ...props }: SkeletonProps)
   );
 }
 
-/**
- * Pre-built Skeleton for KPI Metric Card
- */
 export function KpiCardSkeleton() {
   return (
-    <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-6 space-y-4">
+    <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4">
       <div className="flex justify-between items-center">
         <Skeleton className="h-4 w-28 rounded-md" />
-        <Skeleton className="h-8 w-8 rounded-lg" />
+        <Skeleton className="h-9 w-9 rounded-lg" />
       </div>
       <Skeleton className="h-8 w-36 rounded-lg" />
       <div className="flex items-center gap-2">
@@ -38,14 +35,11 @@ export function KpiCardSkeleton() {
   );
 }
 
-/**
- * Pre-built Skeleton for Table Rows
- */
 export function TableRowSkeleton({ columns = 5 }: { columns?: number }) {
   return (
-    <tr className="border-b border-slate-800/60 animate-pulse">
+    <tr className="border-b border-line">
       {Array.from({ length: columns }).map((_, i) => (
-        <td key={i} className="px-6 py-4">
+        <td key={i} className="px-5 py-4">
           <Skeleton className="h-4 w-full max-w-[120px] rounded-md" />
         </td>
       ))}
@@ -53,12 +47,9 @@ export function TableRowSkeleton({ columns = 5 }: { columns?: number }) {
   );
 }
 
-/**
- * Pre-built Skeleton for POS Product Card Grid
- */
 export function ProductCardSkeleton() {
   return (
-    <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4 space-y-3">
+    <div className="rounded-2xl border border-line bg-surface p-4 space-y-3">
       <Skeleton className="h-4 w-3/4 rounded-md" />
       <Skeleton className="h-3 w-1/3 rounded-md" />
       <div className="pt-2 flex justify-between items-center">

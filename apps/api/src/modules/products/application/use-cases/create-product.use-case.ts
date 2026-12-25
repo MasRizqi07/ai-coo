@@ -29,10 +29,13 @@ export class CreateProductUseCase {
     const product = Product.create({
       companyId,
       name: command.dto.name,
-      sku: command.dto.sku,
+      sku: command.dto.sku || undefined,
+      barcode: command.dto.barcode || undefined,
+      unit: command.dto.unit || 'pcs',
       category: command.dto.category,
       minStockLevel: command.dto.minStockLevel,
       price: Money.create(command.dto.price),
+      costPrice: command.dto.costPrice !== undefined ? Money.create(command.dto.costPrice) : null,
       stockQuantity: command.dto.stockQuantity,
     });
 

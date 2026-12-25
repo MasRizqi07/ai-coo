@@ -4,6 +4,8 @@ export interface SaleItemProps {
   productId: string | null;
   quantity: number;
   priceAtSale: number;
+  costAtSale?: number | null;
+  productName?: string | null;
 }
 
 export class SaleItem extends Entity<SaleItemProps> {
@@ -31,5 +33,13 @@ export class SaleItem extends Entity<SaleItemProps> {
 
   public get priceAtSale(): number {
     return this.props.priceAtSale;
+  }
+
+  public get costAtSale(): number | null | undefined {
+    return this.props.costAtSale;
+  }
+
+  public get productName(): string | null | undefined {
+    return this.props.productName;
   }
 }

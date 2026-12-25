@@ -1,6 +1,7 @@
 import * as React from 'react';
+import Link from 'next/link';
 import { LucideIcon, PackageOpen } from 'lucide-react';
-import { Button } from './Button';
+import { Button, buttonVariants } from './Button';
 import { cn } from '../../lib/utils';
 
 export interface EmptyStateProps {
@@ -27,34 +28,29 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center p-8 sm:p-12 text-center rounded-3xl border border-dashed border-slate-800 bg-slate-900/20 max-w-lg mx-auto',
+        'flex flex-col items-center justify-center p-7 sm:p-10 text-center rounded-2xl border border-dashed border-line-control bg-surface max-w-lg mx-auto',
         className,
       )}
     >
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 mb-4 shadow-lg shadow-amber-500/5">
-        <Icon className="h-8 w-8" />
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-accent-text mb-4">
+        <Icon className="h-7 w-7" aria-hidden="true" />
       </div>
 
-      <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">{title}</h3>
-      <p className="text-xs sm:text-sm text-slate-400 max-w-sm mt-1 mb-6 leading-relaxed">
+      <h3 className="text-base sm:text-lg font-bold text-ink tracking-tight">{title}</h3>
+      <p className="text-xs sm:text-sm text-ink-muted max-w-sm mt-1.5 mb-5 leading-relaxed">
         {description}
       </p>
 
-      {actionLabel && (
-        <>
-          {actionHref ? (
-            <a href={actionHref}>
-              <Button variant="primary" size="default">
-                {actionLabel}
-              </Button>
-            </a>
-          ) : (
-            <Button variant="primary" size="default" onClick={onAction}>
-              {actionLabel}
-            </Button>
-          )}
-        </>
-      )}
+      {actionLabel &&
+        (actionHref ? (
+          <Link href={actionHref} className={buttonVariants({ variant: 'primary' })}>
+            {actionLabel}
+          </Link>
+        ) : (
+          <Button variant="primary" size="default" onClick={onAction}>
+            {actionLabel}
+          </Button>
+        ))}
 
       {children}
     </div>

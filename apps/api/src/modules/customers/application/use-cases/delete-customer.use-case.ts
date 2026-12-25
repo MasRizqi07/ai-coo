@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, NotFoundException } from '@nestjs/common';
 import {
   CUSTOMER_REPOSITORY,
   ICustomerRepository,
@@ -17,8 +17,15 @@ export class DeleteCustomerUseCase {
     const cid = TenantContext.getCompanyId() || companyId;
 
     if (!customer || (cid && customer.companyId !== cid)) {
-      throw new NotFoundException('Customer not found');
+      throw new NotFoundException('Pelanggan tidak ditemukan.');
     }
+
+    if (customer.kasbonBalance.amount > 0) {
+      throw new BadRequestException(
+        'Pelanggan masih memiliki piutang Kasbon belum lunas. Lunasi atau batalkan transaksi terlebih dahulu.',
+      );
+    }
+
     await this.customerRepository.delete(id);
   }
 }

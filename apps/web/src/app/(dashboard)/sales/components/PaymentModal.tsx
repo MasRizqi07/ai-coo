@@ -1,78 +1,94 @@
 'use client';
 
 import * as React from 'react';
-import { Banknote, QrCode, CreditCard, Clock } from 'lucide-react';
+import { Banknote, Building2, CreditCard, QrCode, AlertCircle } from 'lucide-react';
+import { PaymentMethod } from '@ai-coo/shared-types';
 import { Modal } from '../../../../components/ui/Modal';
 import { Button } from '../../../../components/ui/Button';
 import { Input } from '../../../../components/ui/Input';
-import { formatCurrency } from '../../../../lib/utils';
-import { PaymentMethod } from '@ai-coo/shared-types';
+import { Label } from '../../../../components/ui/Label';
+import { cn, formatCurrency } from '../../../../lib/utils';
 
-interface PaymentModalProps {
+export interface PaymentConfirmationPayload {
+  paymentMethod: PaymentMethod;
+  paidAmount: number;
+  changeAmount: number;
+  dueDate?: string;
+  notes?: string;
+}
+
+export interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   totalAmount: number;
-  onConfirm: (data: {
-    paymentMethod: PaymentMethod;
-    paidAmount: number;
-    changeAmount: number;
-    notes: string;
-  }) => Promise<void>;
+  subtotalAmount?: number;
+  discountAmount?: number;
+  taxAmount?: number;
+  hasSelectedCustomer: boolean;
+  customerName?: string;
   loading?: boolean;
+  onConfirm: (payload: PaymentConfirmationPayload) => Promise<void> | void;
 }
 
 export function PaymentModal({
   isOpen,
   onClose,
   totalAmount,
-  onConfirm,
+  subtotalAmount,
+  discountAmount = 0,
+  taxAmount = 0,
+  hasSelectedCustomer,
+  customerName,
   loading = false,
+  onConfirm,
 }: PaymentModalProps) {
-  const [method, setMethod] = React.useState<PaymentMethod>(PaymentMethod.CASH);
-  const [cashInput, setCashInput] = React.useState<string>('');
+  const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>(PaymentMethod.CASH);
+  const [paidInput, setPaidInput] = React.useState<string>(String(totalAmount));
+  const [dueDate, setDueDate] = React.useState<string>('');
   const [notes, setNotes] = React.useState<string>('');
 
-  // Reset inputs when opened
   React.useEffect(() => {
     if (isOpen) {
-      setMethod(PaymentMethod.CASH);
-      setCashInput(totalAmount.toString());
+      setPaymentMethod(PaymentMethod.CASH);
+      setPaidInput(String(totalAmount));
+      setDueDate('');
       setNotes('');
     }
   }, [isOpen, totalAmount]);
 
-  const numericPaid = parseFloat(cashInput) || 0;
-  const changeAmount = Math.max(numericPaid - totalAmount, 0);
-  const isCashInsufficient = method === PaymentMethod.CASH && numericPaid < totalAmount;
+  const paidNumeric = Number(paidInput) || 0;
+  const isCash = paymentMethod === PaymentMethod.CASH;
+  const isKasbon = paymentMethod === PaymentMethod.KASBON;
+  const changeAmount = isCash ? Math.max(0, paidNumeric - totalAmount) : 0;
+  const isInsufficientCash = isCash && paidNumeric < totalAmount;
+  const isKasbonBlocked = isKasbon && !hasSelectedCustomer;
 
-  const paymentMethods = [
-    { id: PaymentMethod.CASH, label: 'Tunai', icon: Banknote, desc: 'Uang Fisik' },
-    { id: PaymentMethod.QRIS, label: 'QRIS', icon: QrCode, desc: 'GoPay/OVO/BCA' },
-    { id: PaymentMethod.TRANSFER, label: 'Transfer', icon: CreditCard, desc: 'Bank Direct' },
-    { id: PaymentMethod.KASBON, label: 'Kasbon', icon: Clock, desc: 'Tempo Bayar' },
-  ];
-
-  // Quick preset calculation
-  const presets = React.useMemo(() => {
-    const list = [totalAmount];
-    const standardPresets = [20000, 50000, 100000, 200000, 500000];
-    for (const p of standardPresets) {
-      if (p > totalAmount && !list.includes(p)) {
-        list.push(p);
-      }
-    }
-    return list.slice(0, 4);
+  const quickCashOptions = React.useMemo(() => {
+    const presets = [totalAmount, 20000, 50000, 100000, 200000];
+    return Array.from(new Set(presets.filter((v) => v >= totalAmount))).slice(0, 4);
   }, [totalAmount]);
+
+  const methods: Array<{
+    value: PaymentMethod;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { value: PaymentMethod.CASH, label: 'Tunai', icon: Banknote },
+    { value: PaymentMethod.QRIS, label: 'QRIS', icon: QrCode },
+    { value: PaymentMethod.TRANSFER, label: 'Transfer', icon: Building2 },
+    { value: PaymentMethod.KASBON, label: 'Kasbon', icon: CreditCard },
+  ];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (isCashInsufficient) return;
+    if (isInsufficientCash || isKasbonBlocked) return;
 
     await onConfirm({
-      paymentMethod: method,
-      paidAmount: method === PaymentMethod.CASH ? numericPaid : totalAmount,
-      changeAmount: method === PaymentMethod.CASH ? changeAmount : 0,
-      notes,
+      paymentMethod,
+      paidAmount: isKasbon ? 0 : isCash ? paidNumeric : totalAmount,
+      changeAmount: isCash ? changeAmount : 0,
+      dueDate: isKasbon && dueDate ? dueDate : undefined,
+      notes: notes.trim() || undefined,
     });
   }
 
@@ -80,145 +96,171 @@ export function PaymentModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Selesaikan Pembayaran"
-      description={`Total tagihan yang harus dibayar: ${formatCurrency(totalAmount)}`}
       maxWidth="md"
+      title="Pembayaran Transaksi"
+      description={
+        customerName ? `Pelanggan: ${customerName}` : 'Transaksi pembeli umum (Walk-in)'
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Method Selector Grid */}
+        <div className="rounded-xl border border-line bg-elevated p-4 space-y-1.5">
+          {subtotalAmount !== undefined && (discountAmount > 0 || taxAmount > 0) && (
+            <>
+              <div className="flex justify-between text-xs text-ink-secondary">
+                <span>Subtotal</span>
+                <span className="font-mono tabular-nums">{formatCurrency(subtotalAmount)}</span>
+              </div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between text-xs text-success">
+                  <span>Diskon</span>
+                  <span className="font-mono tabular-nums">-{formatCurrency(discountAmount)}</span>
+                </div>
+              )}
+              {taxAmount > 0 && (
+                <div className="flex justify-between text-xs text-ink-secondary">
+                  <span>Pajak</span>
+                  <span className="font-mono tabular-nums">{formatCurrency(taxAmount)}</span>
+                </div>
+              )}
+            </>
+          )}
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+              Total Tagihan
+            </span>
+            <span className="text-2xl font-extrabold font-mono tabular-nums text-accent-text">
+              {formatCurrency(totalAmount)}
+            </span>
+          </div>
+        </div>
+
         <div className="space-y-2">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Pilih Metode Bayar
-          </label>
+          <Label>Metode Pembayaran</Label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {paymentMethods.map((pm) => {
-              const active = method === pm.id;
-              const Icon = pm.icon;
+            {methods.map((method) => {
+              const Icon = method.icon;
+              const selected = paymentMethod === method.value;
               return (
                 <button
-                  key={pm.id}
+                  key={method.value}
                   type="button"
-                  onClick={() => setMethod(pm.id)}
-                  className={`p-3 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
-                    active
-                      ? 'bg-amber-500/15 border-amber-500 text-amber-400 shadow-md shadow-amber-500/10'
-                      : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                  }`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setPaymentMethod(method.value);
+                    if (method.value === PaymentMethod.CASH) {
+                      setPaidInput(String(totalAmount));
+                    }
+                  }}
+                  className={cn(
+                    'flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    selected
+                      ? 'border-accent bg-[var(--accent-soft)] text-accent-text'
+                      : 'border-line bg-elevated text-ink-secondary hover:text-ink',
+                  )}
                 >
-                  <Icon className="h-5 w-5" />
-                  <span className="text-xs font-bold leading-none">{pm.label}</span>
-                  <span className="text-[9px] text-slate-500">{pm.desc}</span>
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{method.label}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Cash Calculator (Only for CASH) */}
-        {method === PaymentMethod.CASH && (
-          <div className="space-y-3 rounded-2xl bg-slate-950/60 border border-slate-800 p-4">
+        {isCash && (
+          <div className="space-y-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">
-                Uang Diterima dari Pelanggan (Rp)
-              </label>
+              <Label htmlFor="paid-amount" required>
+                Uang Tunai Diterima (Rp)
+              </Label>
               <Input
+                id="paid-amount"
                 type="number"
-                placeholder="0"
-                value={cashInput}
-                onChange={(e) => setCashInput(e.target.value)}
-                className="text-base font-bold text-amber-400"
-                autoFocus
+                min={0}
+                value={paidInput}
+                onChange={(e) => setPaidInput(e.target.value)}
+                error={
+                  isInsufficientCash
+                    ? `Kurang ${formatCurrency(totalAmount - paidNumeric)}`
+                    : undefined
+                }
+                className="font-mono text-base font-bold"
               />
             </div>
 
-            {/* Quick Cash Presets */}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {presets.map((preset) => (
+            <div className="flex flex-wrap gap-2">
+              {quickCashOptions.map((amount) => (
                 <button
-                  key={preset}
+                  key={amount}
                   type="button"
-                  onClick={() => setCashInput(preset.toString())}
-                  className={`px-3 py-1 rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer ${
-                    numericPaid === preset
-                      ? 'bg-amber-500 text-slate-950 font-bold'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                  }`}
+                  onClick={() => setPaidInput(String(amount))}
+                  className="min-h-[40px] rounded-lg border border-line-control bg-elevated px-3 py-1.5 text-xs font-mono font-semibold text-ink hover:border-accent transition-colors"
                 >
-                  {preset === totalAmount ? 'Uang Pas' : formatCurrency(preset)}
+                  {amount === totalAmount ? 'Uang Pas' : formatCurrency(amount)}
                 </button>
               ))}
             </div>
 
-            {/* Change calculation */}
-            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
-              <span className="text-xs text-slate-400">Kembalian:</span>
-              <span
-                className={`text-base font-black ${
-                  isCashInsufficient ? 'text-red-400' : 'text-emerald-400'
-                }`}
-              >
-                {isCashInsufficient ? 'Uang Kurang' : formatCurrency(changeAmount)}
+            <div className="flex items-center justify-between rounded-xl border border-line bg-canvas px-4 py-3">
+              <span className="text-xs font-semibold text-ink-secondary">Uang Kembalian</span>
+              <span className="text-base font-extrabold font-mono tabular-nums text-success">
+                {formatCurrency(changeAmount)}
               </span>
             </div>
           </div>
         )}
 
-        {/* QRIS / Transfer Instructions */}
-        {(method === PaymentMethod.QRIS || method === PaymentMethod.TRANSFER) && (
-          <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 text-center space-y-1">
-            <p className="text-xs font-bold text-white">
-              {method === PaymentMethod.QRIS
-                ? 'Tunjukkan QRIS Statis Toko ke Pelanggan'
-                : 'Minta Pelanggan Transfer ke Rekening Toko'}
-            </p>
-            <p className="text-[11px] text-slate-400">
-              Pastikan dana sebesar <strong className="text-amber-400">{formatCurrency(totalAmount)}</strong> telah masuk sebelum konfirmasi.
-            </p>
+        {isKasbon && (
+          <div className="space-y-3">
+            {!hasSelectedCustomer ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] p-3.5 text-xs font-semibold text-danger"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>Wajib Pilih Pelanggan CRM untuk Kasbon</span>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 text-xs text-ink">
+                Tagihan sebesar{' '}
+                <strong className="font-mono tabular-nums">{formatCurrency(totalAmount)}</strong>{' '}
+                akan dicatat sebagai piutang kasbon (belum lunas, pemasukan tunai Rp 0).
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="kasbon-due">Tanggal Jatuh Tempo (Opsional)</Label>
+              <Input
+                id="kasbon-due"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                disabled={isKasbonBlocked}
+              />
+            </div>
           </div>
         )}
 
-        {/* Kasbon Warning */}
-        {method === PaymentMethod.KASBON && (
-          <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300 space-y-1">
-            <p className="font-bold">Transaksi Kasbon / Hutang Usaha</p>
-            <p className="text-[11px] text-orange-200/80">
-              Pastikan pelanggan sudah terdaftar di CRM agar tagihan kasbon tercatat di profilnya.
-            </p>
-          </div>
-        )}
-
-        {/* Notes */}
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-400">
-            Catatan Tambahan (Opsional)
-          </label>
-          <textarea
+          <Label htmlFor="sale-notes">Catatan Struk (Opsional)</Label>
+          <Input
+            id="sale-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Contoh: Meja 4 / Tanpa Gula / Titip Kasir"
-            className="w-full h-18 rounded-xl border border-slate-700/80 bg-slate-900/60 p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none transition-colors"
+            placeholder="Contoh: Tanpa es / antar ke alamat"
           />
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={loading}
-            className="flex-1"
-          >
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-2 border-t border-line">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={loading}>
             Batal
           </Button>
           <Button
             type="submit"
             variant="primary"
             loading={loading}
-            disabled={isCashInsufficient || loading}
-            className="flex-2 font-bold"
+            disabled={isInsufficientCash || isKasbonBlocked}
           >
-            Konfirmasi & Cetak Struk
+            Konfirmasi &amp; Cetak Struk
           </Button>
         </div>
       </form>

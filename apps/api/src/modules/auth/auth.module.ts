@@ -4,7 +4,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
-import { JwtAuthGuard } from './jwt-auth.guard';
+import { JwtAuthGuard, resolveJwtSecret } from './jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 
 @Global()
 @Module({
@@ -12,9 +14,9 @@ import { JwtAuthGuard } from './jwt-auth.guard';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => {
-        const expiresIn = configService.get<string>('JWT_EXPIRATION', '15m');
+        const expiresIn = configService.get<string>('JWT_EXPIRATION', '24h');
         return {
-          secret: configService.get<string>('JWT_SECRET', 'fallback-secret-for-dev-only'),
+          secret: resolveJwtSecret(configService),
           signOptions: {
             expiresIn: expiresIn as unknown as number,
           },
@@ -28,7 +30,15 @@ import { JwtAuthGuard } from './jwt-auth.guard';
     AuthService,
     {
       provide: APP_GUARD,
+      useClass: RateLimitGuard,
+    },
+    {
+      provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
   ],
   exports: [AuthService, JwtModule],

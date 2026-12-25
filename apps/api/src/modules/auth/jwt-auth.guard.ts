@@ -3,9 +3,20 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
-
 import { Request } from 'express';
 import { JwtUserPayload } from '../../common/types/authenticated-request.interface';
+
+export function resolveJwtSecret(configService: ConfigService): string {
+  const secret = configService.get<string>('JWT_SECRET');
+  if (secret && secret.trim().length > 0) {
+    return secret;
+  }
+  const env = configService.get<string>('NODE_ENV');
+  if (env === 'production' || env === 'staging') {
+    throw new Error(`FATAL: JWT_SECRET must be configured in ${env}.`);
+  }
+  return 'dev-only-jwt-secret-do-not-use-in-prod';
+}
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -28,22 +39,26 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException('Header Authorization tidak ditemukan atau tidak valid.');
     }
 
     const token = authHeader.split(' ')[1];
     if (!token) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException('Token autentikasi tidak ditemukan.');
     }
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtUserPayload>(token, {
-        secret: this.configService.get<string>('JWT_SECRET', 'fallback-secret-for-dev-only'),
+        secret: resolveJwtSecret(this.configService),
       });
-      // Attach the payload to the request object
+
+      if (!payload?.sub || !payload?.companyId || !payload?.role) {
+        throw new UnauthorizedException('Klaim token tidak lengkap.');
+      }
+
       request.user = payload;
     } catch {
-      throw new UnauthorizedException('Invalid or expired token');
+      throw new UnauthorizedException('Token tidak valid atau sesi telah kedaluwarsa.');
     }
 
     return true;

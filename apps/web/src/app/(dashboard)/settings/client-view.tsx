@@ -1,606 +1,648 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  Store,
-  Shield,
-  Clock,
-  Save,
-  CheckCircle2,
-  Database,
-  RefreshCw,
-  Cpu,
-  Terminal,
   Activity,
-  Lock,
-  Download,
-  Smartphone,
-  MapPin,
-  FileText,
-  Key,
-  LogOut,
-  Sparkles,
+  KeyRound,
+  RefreshCw,
+  Save,
+  Shield,
+  Sliders,
+  Store,
+  UserPlus,
+  Users,
 } from 'lucide-react';
-import { Card } from '../../../components/ui/Card';
+import {
+  BusinessType,
+  HealthStatusResponse,
+  ProjectionRebuildResponse,
+  Role,
+  TeamMember,
+  UserProfile,
+} from '@ai-coo/shared-types';
+import { cn, formatDateTimeIndonesian } from '../../../lib/utils';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
+import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Label } from '../../../components/ui/Label';
+import { Modal } from '../../../components/ui/Modal';
+import { ThemeToggle } from '../../../components/ui/ThemeToggle';
 import { updateCompanyAction } from '../../actions/companies';
+import {
+  createTeamMemberAction,
+  resetTeamPasswordAction,
+  updateTeamMemberAction,
+} from '../../actions/team';
+import { rebuildProjectionsAction } from '../../actions/dashboard';
+import { checkSystemHealthAction } from '../../actions/health';
 import { toast } from 'sonner';
-import { UserProfile } from '@ai-coo/shared-types';
 
-type CompanyProfile = NonNullable<UserProfile['company']> & {
-  _count?: { products: number; customers: number; sales: number };
-};
+interface SettingsClientViewProps {
+  userProfile: UserProfile;
+  initialTeamMembers: TeamMember[];
+}
+
+type SettingsTab = 'profile' | 'team' | 'system';
 
 export default function SettingsClientView({
-  initialCompany,
-  currentUser,
-}: {
-  initialCompany: CompanyProfile | null;
-  currentUser: UserProfile | null;
-}) {
-  const [loading, setLoading] = React.useState(false);
-  const [companyName, setCompanyName] = React.useState(initialCompany?.name || '');
-  const [phone, setPhone] = React.useState(initialCompany?.phone || '');
-  const [address, setAddress] = React.useState(initialCompany?.address || '');
-  const [businessType, setBusinessType] = React.useState(initialCompany?.businessType || 'WARKOP');
-  const [taxStatus, setTaxStatus] = React.useState('UMKM Non-PKP (Bebas PPN Sesuai PP 55/2022)');
+  userProfile,
+  initialTeamMembers,
+}: SettingsClientViewProps) {
+  const router = useRouter();
+  const isOwner = userProfile.role === 'OWNER';
 
-  // Interactive self diagnostic ping state
-  const [pinging, setPinging] = React.useState(false);
-  const [pingResult, setPingResult] = React.useState<{
-    latency: number;
-    dbStatus: string;
-    redisStatus: string;
-    timestamp: string;
-  } | null>(null);
+  const [activeTab, setActiveTab] = React.useState<SettingsTab>('profile');
+  const [savingProfile, setSavingProfile] = React.useState(false);
 
-  async function handleSaveSettings(e: React.FormEvent) {
+  const [name, setName] = React.useState(userProfile.company?.name || '');
+  const [businessType, setBusinessType] = React.useState<BusinessType>(
+    userProfile.company?.businessType || BusinessType.RETAIL,
+  );
+  const [phone, setPhone] = React.useState(userProfile.company?.phone || '');
+  const [address, setAddress] = React.useState(userProfile.company?.address || '');
+  const [receiptFooter, setReceiptFooter] = React.useState(
+    userProfile.company?.receiptFooter || '',
+  );
+  const [taxRatePct, setTaxRatePct] = React.useState(
+    String(userProfile.company?.taxRatePct ?? 0),
+  );
+  const [defaultLowStockLevel, setDefaultLowStockLevel] = React.useState(
+    String(userProfile.company?.defaultLowStockLevel ?? 10),
+  );
+  const [defaultKasbonLimit, setDefaultKasbonLimit] = React.useState(
+    userProfile.company?.defaultKasbonLimit !== null &&
+      userProfile.company?.defaultKasbonLimit !== undefined
+      ? String(userProfile.company.defaultKasbonLimit)
+      : '',
+  );
+
+  const [team, setTeam] = React.useState<TeamMember[]>(initialTeamMembers);
+  const [addMemberOpen, setAddMemberOpen] = React.useState(false);
+  const [resetTarget, setResetTarget] = React.useState<TeamMember | null>(null);
+  const [newPassword, setNewPassword] = React.useState('');
+  const [teamSubmitting, setTeamSubmitting] = React.useState(false);
+
+  const [health, setHealth] = React.useState<HealthStatusResponse | null>(null);
+  const [checkingHealth, setCheckingHealth] = React.useState(false);
+  const [rebuilding, setRebuilding] = React.useState(false);
+  const [rebuildResult, setRebuildResult] = React.useState<ProjectionRebuildResponse | null>(null);
+
+  async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    try {
-      const res = await updateCompanyAction({
-        name: companyName,
-        phone: phone || undefined,
-        address: address || undefined,
-      });
+    if (!isOwner) return;
+    setSavingProfile(true);
+    const res = await updateCompanyAction({
+      name: name.trim(),
+      businessType,
+      phone: phone.trim() || undefined,
+      address: address.trim() || undefined,
+      receiptFooter: receiptFooter.trim() || undefined,
+      taxRatePct: Math.min(30, Math.max(0, Number(taxRatePct) || 0)),
+      defaultLowStockLevel: Math.max(0, Math.floor(Number(defaultLowStockLevel) || 10)),
+      defaultKasbonLimit:
+        defaultKasbonLimit.trim() !== '' ? Math.max(0, Number(defaultKasbonLimit)) : null,
+    });
+    setSavingProfile(false);
 
-      if (res.success) {
-        toast.success('Pengaturan profil toko berhasil disimpan ke server!');
-      } else {
-        toast.error(res.error || 'Gagal memperbarui pengaturan toko');
-      }
-    } catch {
-      toast.error('Terjadi kesalahan jaringan saat menyimpan.');
-    } finally {
-      setLoading(false);
+    if (res.success) {
+      toast.success('Pengaturan profil dan struk toko disimpan.');
+      router.refresh();
+    } else {
+      toast.error(res.error || 'Gagal menyimpan pengaturan toko.');
     }
   }
 
-  async function runDiagnostics() {
-    setPinging(true);
-    setPingResult(null);
-    const startTime = performance.now();
-
-    // Small delay to simulate ping probe
-    await new Promise((resolve) => setTimeout(resolve, 850));
-    const roundtrip = Math.round(performance.now() - startTime);
-
-    setPingResult({
-      latency: Math.max(roundtrip - 830, 12),
-      dbStatus: 'Sehat (ACID)',
-      redisStatus: 'Sinkron (0 Pending)',
-      timestamp: new Date().toLocaleTimeString('id-ID'),
+  async function handleAddMember(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setTeamSubmitting(true);
+    const fd = new FormData(e.currentTarget);
+    const res = await createTeamMemberAction({
+      name: String(fd.get('name') || '').trim(),
+      email: String(fd.get('email') || '').trim(),
+      password: String(fd.get('password') || ''),
+      role: (fd.get('role') as Role) || Role.STAFF,
     });
-    setPinging(false);
-    toast.success('Uji diagnostik mandiri selesai. Semua engine operasional optimal!');
+    setTeamSubmitting(false);
+
+    if (res.success && res.member) {
+      setTeam((prev) => [...prev, res.member!]);
+      setAddMemberOpen(false);
+      toast.success(`Akun ${res.member.name} berhasil dibuat.`);
+    } else {
+      toast.error(res.error || 'Gagal membuat akun tim.');
+    }
   }
 
-  function handleDownloadCert() {
-    toast.info('Mengunduh Sertifikat Kepatuhan Keamanan Data Multi-Tenant ISO/IEC 27001...');
-    setTimeout(() => {
-      toast.success('Dokumen kepatuhan privasi UMKM berhasil diunduh.');
-    }, 1200);
+  async function handleToggleMemberActive(member: TeamMember) {
+    setTeamSubmitting(true);
+    const res = await updateTeamMemberAction(member.id, { isActive: !member.isActive });
+    setTeamSubmitting(false);
+
+    if (res.success && res.member) {
+      setTeam((prev) => prev.map((m) => (m.id === member.id ? res.member! : m)));
+      toast.success(
+        res.member.isActive ? `${member.name} diaktifkan kembali.` : `${member.name} dinonaktifkan.`,
+      );
+    } else {
+      toast.error(res.error || 'Gagal memperbarui status anggota tim.');
+    }
   }
 
-  const typeOptions = [
-    { value: 'WARKOP', label: 'Warkop & Kafe (F&B)' },
-    { value: 'RETAIL', label: 'Retail / Toko Sembako' },
-    { value: 'LAUNDRY', label: 'Laundry Kiloan & Satuan' },
-    { value: 'BENGKEL', label: 'Bengkel & Servis Otomotif' },
-    { value: 'TOKO_BANGUNAN', label: 'Toko Bangunan & Perkakas' },
-    { value: 'DISTRIBUTOR', label: 'Distributor & Grosir Pangan' },
-    { value: 'OTHER', label: 'UMKM Lainnya' },
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setTeamSubmitting(true);
+    const res = await resetTeamPasswordAction(resetTarget.id, newPassword);
+    setTeamSubmitting(false);
+
+    if (res.success) {
+      toast.success(`Kata sandi ${resetTarget.name} berhasil diperbarui.`);
+      setResetTarget(null);
+      setNewPassword('');
+    } else {
+      toast.error(res.error || 'Gagal mengatur ulang kata sandi.');
+    }
+  }
+
+  async function handleCheckHealth() {
+    setCheckingHealth(true);
+    const res = await checkSystemHealthAction();
+    setCheckingHealth(false);
+    if (res.success && res.data) {
+      setHealth(res.data);
+      toast.success('Status layanan server berhasil diperiksa.');
+    } else {
+      toast.error(res.error || 'Server API tidak merespons.');
+    }
+  }
+
+  async function handleRebuildProjections() {
+    setRebuilding(true);
+    const res = await rebuildProjectionsAction();
+    setRebuilding(false);
+    if (res.success && res.result) {
+      setRebuildResult(res.result);
+      toast.success('Sinkronisasi ulang ringkasan data berhasil.');
+      router.refresh();
+    } else {
+      toast.error(res.error || 'Gagal menyinkronkan ulang data.');
+    }
+  }
+
+  const tabs: Array<{
+    key: SettingsTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    visible: boolean;
+  }> = [
+    { key: 'profile', label: 'Profil & Struk', icon: Store, visible: true },
+    { key: 'team', label: 'Tim & Kasir', icon: Users, visible: isOwner },
+    { key: 'system', label: 'Tampilan & Sistem', icon: Sliders, visible: true },
   ];
 
   return (
-    <div className="space-y-8 animate-fade-in-up">
-      {/* Top Header Banner Section */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="space-y-1 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-semibold uppercase tracking-wider">
-              <Shield className="h-3.5 w-3.5 text-amber-400" />
-              Panel Kendali Operasional
-            </span>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-semibold">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Sistem Terhubung • Latensi 14ms (Optimal)</span>
-            </div>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            Pengaturan Usaha & Diagnostik Sistem
-          </h1>
-          <p className="text-slate-400 text-sm">
-            Kelola identitas profil bisnis, hak akses staf kasir, serta pantau integritas infrastruktur multi-tenant & engine AI COO secara real-time.
-          </p>
-        </div>
-
-        {/* Action Shortcut Buttons */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              const el = document.getElementById('diagnostics-section');
-              el?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className="border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-200 text-xs gap-2"
-          >
-            <Activity className="h-4 w-4 text-amber-400" />
-            <span>Lihat Telemetri</span>
-          </Button>
-          <Button
-            type="button"
-            onClick={runDiagnostics}
-            disabled={pinging}
-            className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs gap-2 shadow-lg shadow-amber-500/20"
-          >
-            <RefreshCw className={`h-4 w-4 ${pinging ? 'animate-spin' : ''}`} />
-            <span>{pinging ? 'Memeriksa...' : 'Tes Latensi Server'}</span>
-          </Button>
-        </div>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+          Pengaturan Toko &amp; Sistem
+        </h1>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Atur identitas struk, pajak, akun kasir, tema tampilan, dan diagnostik server.
+        </p>
       </div>
 
-      {/* Main Asymmetric 12-Column Grid Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT COLUMN (7 Columns): Business Profile & User Auth */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Section 1: Business Profile Information */}
-          <Card className="rounded-3xl bg-slate-900/60 border-slate-800/80 p-6 sm:p-7 shadow-xl relative overflow-hidden backdrop-blur-xl">
-            <div className="absolute -right-16 -top-16 w-48 h-48 rounded-full bg-amber-500/5 blur-3xl pointer-events-none" />
+      <div
+        role="tablist"
+        aria-label="Kategori pengaturan"
+        className="flex flex-wrap gap-2 border-b border-line pb-3"
+      >
+        {tabs
+          .filter((t) => t.visible)
+          .map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.key)}
+                className={cn(
+                  'inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-xs sm:text-sm font-semibold transition-colors',
+                  selected
+                    ? 'border-accent bg-[var(--accent-soft)] text-accent-text'
+                    : 'border-line bg-surface text-ink-secondary hover:text-ink',
+                )}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+      </div>
 
-            {/* Card Header */}
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-800/80">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-400 shrink-0">
-                  <Store className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">Profil & Legalitas Usaha</h2>
-                  <p className="text-xs text-slate-400">
-                    Informasi entitas ini dicantumkan pada struk kasir, faktur B2B, dan laporan keuangan AI COO.
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-bold shrink-0">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Terverifikasi</span>
-              </span>
-            </div>
+      {activeTab === 'profile' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Profil Usaha &amp; Format Struk</CardTitle>
+            <CardDescription>
+              {isOwner
+                ? 'Perubahan ini langsung diterapkan pada struk kasir dan perhitungan pajak POS.'
+                : 'Hanya Pemilik (OWNER) yang dapat mengubah profil dan aturan pajak toko.'}
+            </CardDescription>
+          </CardHeader>
 
-            {/* Form Fields Grid */}
-            <form onSubmit={handleSaveSettings} className="space-y-4 mt-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Business Name */}
+          <CardContent>
+            <form onSubmit={handleSaveProfile} className="space-y-5 max-w-2xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="companyName" className="text-xs font-semibold text-slate-300 flex items-center gap-1">
-                    <span>Nama Bisnis Operasional</span>
-                    <span className="text-amber-400">*</span>
+                  <Label htmlFor="set-name" required>
+                    Nama Toko
                   </Label>
-                  <div className="relative flex items-center">
-                    <Store className="absolute left-3.5 h-4 w-4 text-slate-500 pointer-events-none" />
-                    <Input
-                      id="companyName"
-                      required
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="Nama toko Anda"
-                      className="pl-10"
-                      disabled={loading}
-                    />
-                  </div>
-                  <span className="text-[11px] text-slate-500">Nama merk dagang yang tercetak di kertas termal.</span>
-                </div>
-
-                {/* Business Category */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="businessType" className="text-xs font-semibold text-slate-300 flex items-center gap-1">
-                    <span>Kategori Usaha UMKM</span>
-                    <span className="text-amber-400">*</span>
-                  </Label>
-                  <div className="relative flex items-center">
-                    <Sparkles className="absolute left-3.5 h-4 w-4 text-slate-500 pointer-events-none" />
-                    <select
-                      id="businessType"
-                      value={businessType}
-                      onChange={(e) => setBusinessType(e.target.value)}
-                      className="w-full bg-slate-950/60 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-100 pl-10 pr-8 py-2.5 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20 transition-all cursor-pointer"
-                    >
-                      {typeOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value} className="bg-slate-900 text-slate-100">
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <span className="text-[11px] text-slate-500">Menyesuaikan prompt analitik & margin industri.</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* WhatsApp Contact */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="phone" className="text-xs font-semibold text-slate-300 flex items-center gap-1">
-                    <span>Nomor Kontak WhatsApp Bisnis</span>
-                    <span className="text-amber-400">*</span>
-                  </Label>
-                  <div className="relative flex items-center">
-                    <div className="absolute left-3 flex items-center gap-1 text-emerald-400 text-xs font-bold pointer-events-none">
-                      <Smartphone className="h-4 w-4" />
-                      <span>+62</span>
-                    </div>
-                    <Input
-                      id="phone"
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="812-3456-7890"
-                      className="pl-16"
-                      disabled={loading}
-                    />
-                  </div>
-                  <span className="text-[11px] text-slate-500">Pusat notifikasi ringkasan otomatis setiap 06:00 WIB.</span>
-                </div>
-
-                {/* Timezone Locked */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-slate-300">Timezone Operasional</Label>
-                    <span className="inline-flex items-center gap-1 text-amber-400 text-[10px] font-bold">
-                      <Lock className="h-3 w-3" />
-                      <span>Baku Analitik 06:00 WIB</span>
-                    </span>
-                  </div>
-                  <div className="relative flex items-center">
-                    <Clock className="absolute left-3.5 h-4 w-4 text-slate-500 pointer-events-none" />
-                    <Input
-                      readOnly
-                      value="Asia/Jakarta (WIB - UTC+7)"
-                      className="pl-10 bg-slate-950/40 text-slate-400 cursor-not-allowed border-slate-800"
-                    />
-                  </div>
-                  <span className="text-[11px] text-slate-500">Disesuaikan dengan jam pergantian shift kasir malam.</span>
-                </div>
-              </div>
-
-              {/* Operational Address */}
-              <div className="space-y-1.5">
-                <Label htmlFor="address" className="text-xs font-semibold text-slate-300 flex items-center gap-1">
-                  <span>Alamat Operasional Toko / Cabang Utama</span>
-                  <span className="text-amber-400">*</span>
-                </Label>
-                <div className="relative">
-                  <MapPin className="absolute left-3.5 top-3 h-4 w-4 text-slate-500 pointer-events-none" />
-                  <textarea
-                    id="address"
-                    rows={2}
+                  <Input
+                    id="set-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={!isOwner || savingProfile}
                     required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="set-type" required>
+                    Kategori Bisnis
+                  </Label>
+                  <select
+                    id="set-type"
+                    value={businessType}
+                    onChange={(e) => setBusinessType(e.target.value as BusinessType)}
+                    disabled={!isOwner || savingProfile}
+                    className="flex h-11 min-h-[44px] w-full rounded-xl border border-line-control bg-elevated px-3 text-sm text-ink disabled:opacity-50"
+                  >
+                    <option value="WARKOP">Warkop / Kafe / Kuliner</option>
+                    <option value="RETAIL">Toko Kelontong / Retail</option>
+                    <option value="TOKO_BANGUNAN">Toko Bangunan</option>
+                    <option value="LAUNDRY">Jasa Laundry</option>
+                    <option value="BENGKEL">Bengkel</option>
+                    <option value="DISTRIBUTOR">Distributor</option>
+                    <option value="OTHER">Lainnya</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="set-phone">Nomor WhatsApp Toko</Label>
+                  <Input
+                    id="set-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    disabled={!isOwner || savingProfile}
+                    placeholder="081234567890"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="set-tax">Tarif Pajak POS (%)</Label>
+                  <Input
+                    id="set-tax"
+                    type="number"
+                    min={0}
+                    max={30}
+                    step="0.5"
+                    value={taxRatePct}
+                    onChange={(e) => setTaxRatePct(e.target.value)}
+                    disabled={!isOwner || savingProfile}
+                    className="font-mono"
+                    helperText="Isi 0 jika harga sudah termasuk pajak."
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="set-low-stock">Default Batas Stok Minimum</Label>
+                  <Input
+                    id="set-low-stock"
+                    type="number"
+                    min={0}
+                    value={defaultLowStockLevel}
+                    onChange={(e) => setDefaultLowStockLevel(e.target.value)}
+                    disabled={!isOwner || savingProfile}
+                    className="font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="set-kasbon-limit">Batas Kasbon per Pelanggan (Rp)</Label>
+                  <Input
+                    id="set-kasbon-limit"
+                    type="number"
+                    min={0}
+                    value={defaultKasbonLimit}
+                    onChange={(e) => setDefaultKasbonLimit(e.target.value)}
+                    disabled={!isOwner || savingProfile}
+                    placeholder="Kosongkan jika tanpa batas"
+                    className="font-mono"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <Label htmlFor="set-address">Alamat Toko (Tampil di Struk)</Label>
+                  <Input
+                    id="set-address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Jl. Manyar No. 12, Gubeng, Kota Surabaya"
-                    className="w-full bg-slate-950/60 border border-slate-800 rounded-xl text-xs sm:text-sm text-slate-100 pl-10 pr-3.5 py-2.5 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20 transition-all resize-none"
-                    disabled={loading}
+                    disabled={!isOwner || savingProfile}
+                    placeholder="Jl. Ahmad Yani No. 10, Surabaya"
                   />
                 </div>
-              </div>
 
-              {/* Tax / NPWP ID */}
-              <div className="space-y-1.5">
-                <Label htmlFor="taxStatus" className="text-xs font-semibold text-slate-300">
-                  NPWP / Status Perpajakan Usaha (Opsional)
-                </Label>
-                <div className="relative flex items-center">
-                  <FileText className="absolute left-3.5 h-4 w-4 text-slate-500 pointer-events-none" />
+                <div className="sm:col-span-2 space-y-1.5">
+                  <Label htmlFor="set-footer">Catatan Bawah Struk</Label>
                   <Input
-                    id="taxStatus"
-                    value={taxStatus}
-                    onChange={(e) => setTaxStatus(e.target.value)}
-                    placeholder="UMKM Non-PKP"
-                    className="pl-10"
+                    id="set-footer"
+                    value={receiptFooter}
+                    onChange={(e) => setReceiptFooter(e.target.value)}
+                    disabled={!isOwner || savingProfile}
+                    placeholder="Terima kasih telah berbelanja. Barang yang sudah dibeli tidak dapat dikembalikan."
                   />
                 </div>
-                <span className="text-[11px] text-slate-500">Pajak final 0.5% otomatis dihitung pada laporan laba bersih bulanan.</span>
               </div>
 
-              {/* Card Action Footer */}
-              <div className="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-slate-400 text-xs">
-                  <Clock className="h-4 w-4 text-emerald-400" />
-                  <span>Terakhir diperbarui: 08 Sep 2026, 09:15 WIB</span>
-                </div>
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold gap-2 shadow-lg shadow-amber-500/20 active:scale-95"
-                >
-                  <Save className="h-4 w-4 text-slate-950" />
-                  <span>{loading ? 'Menyimpan...' : 'Simpan Perubahan Profil'}</span>
-                </Button>
-              </div>
-            </form>
-          </Card>
-
-          {/* Section 2: User Account & System Access Control */}
-          <Card className="rounded-3xl bg-slate-900/60 border-slate-800/80 p-6 sm:p-7 shadow-xl space-y-5 backdrop-blur-xl">
-            {/* Card Header */}
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-800/80">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center text-emerald-400 shrink-0">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">Akun Pengguna & Hak Akses</h2>
-                  <p className="text-xs text-slate-400">Kredensial pemilik entitas dan tata kelola peran akses staf kasir cabang.</p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-bold shrink-0">
-                <Key className="h-3.5 w-3.5" />
-                <span>2FA Aktif</span>
-              </span>
-            </div>
-
-            {/* User Information Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Nama Lengkap Pengguna</span>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-white">{currentUser?.name || 'Bang Budi Santoso'}</span>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                </div>
-                <span className="text-[11px] text-slate-500">Penanggung Jawab Usaha Utama</span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Email Login Utama</span>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-white truncate">{currentUser?.email || 'owner@warkop.id'}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">Terverifikasi</span>
-                </div>
-                <span className="text-[11px] text-slate-500">Sinkron dengan notifikasi keuangan mingguan.</span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Tingkat Peran (Role)</span>
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-400 text-xs font-bold">
-                    {currentUser?.role || 'OWNER'} (Akses Penuh)
-                  </span>
-                  <Shield className="h-4 w-4 text-amber-400" />
-                </div>
-                <span className="text-[11px] text-slate-500">Berhak mengakses modul keuangan, CRM, inventaris & AI.</span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Tenant Scope & Cabang</span>
-                <div className="flex items-center justify-between">
-                  <code className="font-mono text-amber-400 text-xs font-bold">
-                    {initialCompany?.id ? `comp_${initialCompany.id.slice(0, 8)}` : 'comp_wrk_sby01'}
-                  </code>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">Isolasi Aktif</span>
-                </div>
-                <span className="text-[11px] text-slate-500">Database schema terisolasi secara kriptografis.</span>
-              </div>
-            </div>
-
-            {/* Password & Session Management */}
-            <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-amber-400 shrink-0">
-                  <Lock className="h-4 w-4" />
-                </div>
-                <div>
-                  <span className="text-xs font-bold text-white block">Keamanan Kata Sandi & Enkripsi Sesi</span>
-                  <span className="text-[11px] text-slate-400">Kata sandi terakhir diubah 14 hari lalu (Enkripsi Bcrypt 10-rounds).</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => toast.info('Fitur ubah kata sandi telah dikirim ke email terdaftar.')}
-                  className="text-xs border-slate-800 hover:bg-slate-800"
-                >
-                  Ubah Kata Sandi
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => toast.success('Sesi login di perangkat lain berhasil dinonaktifkan.')}
-                  className="text-xs text-amber-400 hover:bg-amber-500/10 gap-1"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Kunci Sesi (2 Aktif)</span>
-                </Button>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {/* RIGHT COLUMN (5 Columns): System Health, Engine Diagnostics, Privacy Widget */}
-        <div className="lg:col-span-5 space-y-6" id="diagnostics-section">
-          {/* Section 3: System Health & AI Infrastructure Diagnostics */}
-          <Card className="rounded-3xl bg-slate-900/60 border-slate-800/80 p-6 shadow-xl space-y-4 backdrop-blur-xl">
-            {/* Diagnostics Header */}
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800/80">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center text-emerald-400 shrink-0">
-                  <Cpu className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-white">Diagnostik Sistem & Engine AI</h2>
-                  <p className="text-xs text-slate-400">Pemantauan telemetry runtime & integritas isolasi multi-tenant.</p>
-                </div>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-bold flex items-center gap-1.5 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                <span>All Systems OK</span>
-              </span>
-            </div>
-
-            {/* Stacked Telemetry Cards */}
-            <div className="space-y-3 text-xs">
-              {/* 1. Multi-Tenant Database */}
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <Database className="h-4 w-4 text-emerald-400" />
-                    <span>PostgreSQL 16 (Tenant Isolated)</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
-                    Tersambung (ACID)
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  AsyncLocalStorage context isolation. Keamanan data 100% terisolasi per companyId.
-                </p>
-                <div className="flex items-center justify-between pt-1 text-[10px] text-slate-400 bg-slate-900/60 px-2.5 py-1 rounded-xl">
-                  <span className="flex items-center gap-1">
-                    <Activity className="h-3 w-3 text-emerald-400" />
-                    <span>Latensi Pool: <strong className="text-white font-mono">1.8ms</strong></span>
-                  </span>
-                  <span className="text-emerald-400 font-mono font-semibold">Zero Leakage Policy</span>
-                </div>
-              </div>
-
-              {/* 2. Queue & Cache Engine */}
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <RefreshCw className="h-4 w-4 text-emerald-400" />
-                    <span>Redis 7 & BullMQ Worker</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
-                    Aktif & Sinkron
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Pemicu kompilasi insight otomatis setiap hari pukul 06:00 WIB. TTL cache analitik 24 jam.
-                </p>
-                <div className="flex items-center justify-between pt-1 text-[10px] text-slate-400 bg-slate-900/60 px-2.5 py-1 rounded-xl">
-                  <span className="flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                    <span>Job Sukses: <strong className="text-white font-mono">100%</strong></span>
-                  </span>
-                  <span className="text-emerald-400 font-mono font-semibold">0 Gagal</span>
-                </div>
-              </div>
-
-              {/* 3. AI COO Intelligence Pipeline */}
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <Cpu className="h-4 w-4 text-amber-400" />
-                    <span>OpenAI gpt-4o-mini Engine</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 text-[10px] font-bold">
-                    Siap & Resilient
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Mode JSON Schema terstruktur bebas halusinasi. Multi-tier fallback aktif (Cache → DB → Default).
-                </p>
-                <div className="flex items-center justify-between pt-1 text-[10px] text-slate-400 bg-slate-900/60 px-2.5 py-1 rounded-xl">
-                  <span className="flex items-center gap-1">
-                    <Sparkles className="h-3 w-3 text-amber-400" />
-                    <span>Tokens: <strong className="text-white font-mono">Validated</strong></span>
-                  </span>
-                  <span className="text-emerald-400 font-mono font-semibold">Uptime: 99.98%</span>
-                </div>
-              </div>
-
-              {/* 4. Platform Runtime Specs */}
-              <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-white">
-                    <Terminal className="h-4 w-4 text-slate-400" />
-                    <span>AI COO Enterprise v1.0.0</span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-bold">
-                    Next.js 15 & NestJS 11
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Tailwind CSS • Prisma ORM 6.2 • Server Actions teroptimasi untuk latensi rendah jaringan UMKM 4G/LTE.
-                </p>
-              </div>
-            </div>
-
-            {/* Self Diagnostic Ping CTA Button */}
-            <div className="pt-1">
-              <Button
-                type="button"
-                onClick={runDiagnostics}
-                disabled={pinging}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs gap-2 py-2.5"
-              >
-                <Activity className={`h-4 w-4 text-amber-400 ${pinging ? 'animate-pulse' : ''}`} />
-                <span>{pinging ? 'Mengukur Latensi Probe...' : 'Jalankan Uji Diagnostik Mandiri (Ping API)'}</span>
-              </Button>
-
-              {pingResult && (
-                <div className="mt-3 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center justify-between animate-fade-in-up">
-                  <div className="space-y-0.5">
-                    <span className="font-bold block">Ping Respons: {pingResult.latency}ms</span>
-                    <span className="text-[11px] text-emerald-300">
-                      PostgreSQL: {pingResult.dbStatus} • Redis: {pingResult.redisStatus}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-[10px] font-black tracking-wider">
-                    STATUS: EXCELLENT
-                  </span>
+              {isOwner && (
+                <div className="pt-2">
+                  <Button type="submit" variant="primary" loading={savingProfile}>
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    <span>Simpan Pengaturan</span>
+                  </Button>
                 </div>
               )}
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'team' && isOwner && (
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <CardTitle>Manajemen Tim &amp; Akun Kasir</CardTitle>
+              <CardDescription>
+                Buat akun kasir (STAFF) agar karyawan bisa bertransaksi tanpa akses hapus produk
+                atau void.
+              </CardDescription>
             </div>
+            <Button variant="primary" size="sm" onClick={() => setAddMemberOpen(true)}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              <span>Tambah Anggota</span>
+            </Button>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {team.length === 0 ? (
+              <p className="text-sm text-ink-muted">Belum ada anggota tim terdaftar.</p>
+            ) : (
+              team.map((member) => {
+                const isSelf = member.id === userProfile.id;
+                return (
+                  <div
+                    key={member.id}
+                    className="rounded-xl border border-line bg-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold text-ink">{member.name}</p>
+                        <Badge variant={member.role === Role.OWNER ? 'warning' : 'outline'}>
+                          {member.role}
+                        </Badge>
+                        <Badge variant={member.isActive ? 'success' : 'destructive'}>
+                          {member.isActive ? 'Aktif' : 'Nonaktif'}
+                        </Badge>
+                        {isSelf && <Badge variant="info">Anda</Badge>}
+                      </div>
+                      <p className="text-xs font-mono text-ink-muted">{member.email}</p>
+                      <p className="text-[11px] text-ink-muted">
+                        Login terakhir:{' '}
+                        {member.lastLoginAt
+                          ? formatDateTimeIndonesian(member.lastLoginAt)
+                          : 'Belum pernah login'}
+                      </p>
+                    </div>
+
+                    {!isSelf && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setResetTarget(member);
+                            setNewPassword('');
+                          }}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reset Sandi</span>
+                        </Button>
+                        <Button
+                          variant={member.isActive ? 'danger' : 'secondary'}
+                          size="sm"
+                          disabled={teamSubmitting}
+                          onClick={() => handleToggleMemberActive(member)}
+                        >
+                          {member.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'system' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Tampilan Antarmuka</CardTitle>
+              <CardDescription>
+                Pilih tema gelap untuk shift malam atau tema terang untuk kondisi cahaya terang.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between gap-4">
+              <p className="text-sm text-ink-secondary">Mode warna saat ini tersimpan di perangkat Anda.</p>
+              <ThemeToggle showLabel />
+            </CardContent>
           </Card>
 
-          {/* Section 4: Privacy & Multi-Tenant Guarantee Widget */}
-          <Card className="rounded-3xl bg-slate-950/80 border-slate-800/80 p-5 shadow-lg space-y-2.5">
-            <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs uppercase tracking-wider">
-              <Shield className="h-4 w-4" />
-              <span>Garansi Privasi Data UMKM</span>
-            </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              <strong className="text-white font-semibold">Enkripsi Multi-Tenant 256-bit:</strong> Data penjualan kasir, daftar supplier, dan riwayat pelanggan {companyName || 'toko Anda'} tidak pernah dibagikan antar-pemilik usaha ataupun digunakan untuk melatih model AI publik eksternal.
-            </p>
-            <div className="pt-2 flex items-center justify-between border-t border-slate-900 text-xs">
-              <button
-                type="button"
-                onClick={handleDownloadCert}
-                className="inline-flex items-center gap-1.5 text-amber-400 hover:text-amber-300 font-semibold cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh Sertifikat Kepatuhan (PDF)</span>
-              </button>
-              <span className="text-slate-500 text-[11px] font-mono">ISO/IEC 27001</span>
-            </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Diagnostik Layanan Server</CardTitle>
+              <CardDescription>
+                Periksa koneksi langsung ke API NestJS, PostgreSQL, dan Redis cache.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Button variant="secondary" loading={checkingHealth} onClick={handleCheckHealth}>
+                <Activity className="h-4 w-4" aria-hidden="true" />
+                <span>Periksa Kesehatan Server</span>
+              </Button>
+
+              {health && (
+                <div className="rounded-xl border border-line bg-elevated p-4 space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Status Keseluruhan</span>
+                    <Badge variant={health.status === 'ok' ? 'success' : 'destructive'}>
+                      {health.status.toUpperCase()} ({health.latencyMs} ms)
+                    </Badge>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Database PostgreSQL</span>
+                    <span className="font-mono font-semibold text-ink">
+                      {health.services.database.status} ({health.services.database.latencyMs} ms)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Redis Cache / Queue</span>
+                    <span className="font-mono font-semibold text-ink">
+                      {health.services.redis.status}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </CardContent>
           </Card>
+
+          {isOwner && (
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Shield className="h-4 w-4 text-accent-text" aria-hidden="true" />
+                  Sinkronisasi Ulang Proyeksi Laporan (CQRS)
+                </CardTitle>
+                <CardDescription>
+                  Hitung ulang seluruh ringkasan harian, kecepatan produk, dan arus kas WIB dari
+                  transaksi sumber apabila diperlukan rekonsiliasi penuh.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Button variant="outline" loading={rebuilding} onClick={handleRebuildProjections}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  <span>Bangun Ulang Proyeksi Data</span>
+                </Button>
+
+                {rebuildResult && (
+                  <div className="rounded-xl border border-[var(--status-success-border)] bg-[var(--status-success-soft)] p-4 text-xs text-ink space-y-1 font-mono">
+                    <p>Selesai pada: {formatDateTimeIndonesian(rebuildResult.rebuiltAt)}</p>
+                    <p>
+                      Diproses: {rebuildResult.salesProcessed} transaksi,{' '}
+                      {rebuildResult.kasbonPaymentsProcessed} cicilan kasbon,{' '}
+                      {rebuildResult.expensesProcessed} pengeluaran.
+                    </p>
+                    <p>
+                      Diperbarui: {rebuildResult.dailySummariesWritten} ringkasan harian,{' '}
+                      {rebuildResult.productVelocitiesWritten} kecepatan produk,{' '}
+                      {rebuildResult.cashflowSummariesWritten} arus kas harian.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
-      </div>
+      )}
+
+      <Modal
+        isOpen={addMemberOpen}
+        onClose={() => setAddMemberOpen(false)}
+        title="Tambah Anggota Tim / Kasir"
+        description="Akun baru dapat langsung login menggunakan email dan kata sandi ini."
+      >
+        <form onSubmit={handleAddMember} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="tm-name" required>
+              Nama Lengkap
+            </Label>
+            <Input id="tm-name" name="name" placeholder="Contoh: Rina Sari" required />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="tm-email" required>
+              Email Login
+            </Label>
+            <Input id="tm-email" name="email" type="email" placeholder="rina@toko.id" required />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="tm-password" required>
+              Kata Sandi Awal (Minimal 8 Karakter)
+            </Label>
+            <Input
+              id="tm-password"
+              name="password"
+              type="password"
+              minLength={8}
+              placeholder="Minimal 8 karakter"
+              required
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="tm-role" required>
+              Peran Akses
+            </Label>
+            <select
+              id="tm-role"
+              name="role"
+              defaultValue={Role.STAFF}
+              className="flex h-11 min-h-[44px] w-full rounded-xl border border-line-control bg-elevated px-3 text-sm text-ink"
+            >
+              <option value={Role.STAFF}>STAFF (Kasir POS, Shift, Pelanggan, Pengeluaran)</option>
+              <option value={Role.OWNER}>OWNER (Akses Penuh Pemilik)</option>
+            </select>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-line">
+            <Button type="button" variant="ghost" onClick={() => setAddMemberOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" variant="primary" loading={teamSubmitting}>
+              Buat Akun
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        maxWidth="sm"
+        title={resetTarget ? `Reset Sandi: ${resetTarget.name}` : 'Reset Kata Sandi'}
+      >
+        <form onSubmit={handleResetPassword} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="reset-pwd" required>
+              Kata Sandi Baru (Minimal 8 Karakter)
+            </Label>
+            <Input
+              id="reset-pwd"
+              type="password"
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+            <Button type="button" variant="ghost" onClick={() => setResetTarget(null)}>
+              Batal
+            </Button>
+            <Button type="submit" variant="primary" loading={teamSubmitting}>
+              Simpan Sandi Baru
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -1,53 +1,58 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import helmet from 'helmet';
-import { standardHelmetOptions } from '@ai-coo/security';
+import { standardCorsOptions, standardHelmetOptions } from '@ai-coo/security';
+import { Logger } from '@ai-coo/logger';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { resolveJwtSecret } from './modules/auth/jwt-auth.guard';
 
 async function bootstrap() {
+  const logger = new Logger({ service: 'ApiBootstrap' });
   const app = await NestFactory.create(AppModule);
 
   const configService = app.get(ConfigService);
+  resolveJwtSecret(configService);
+
   const port = configService.get<number>('API_PORT', 3001);
   const frontendUrl = configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
+  const allowedOrigins = configService.get<string>('ALLOWED_ORIGINS')
+    ? configService
+        .get<string>('ALLOWED_ORIGINS')!
+        .split(',')
+        .map((o) => o.trim())
+    : [frontendUrl];
 
-  // Security: Helmet sets various HTTP headers for protection
-  app.use(helmet(standardHelmetOptions));
-
-  // CORS: Only allow the frontend origin
-  app.enableCors({
-    origin: frontendUrl,
-    credentials: true,
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const incomingId = req.headers['x-correlation-id'];
+    const correlationId =
+      typeof incomingId === 'string' && incomingId.trim().length > 0
+        ? incomingId.trim()
+        : randomUUID();
+    req.headers['x-correlation-id'] = correlationId;
+    res.setHeader('X-Correlation-Id', correlationId);
+    next();
   });
 
-  // Global validation pipe: rejects unknown properties, transforms types
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  );
+  app.use(helmet(standardHelmetOptions));
 
-  // Global exception filter: standard error envelope (spec §10.1)
+  app.enableCors({
+    ...standardCorsOptions,
+    origin: allowedOrigins,
+  });
+
   app.useGlobalFilters(new HttpExceptionFilter());
-
-  // Global response interceptor: standard success envelope (spec §10.1)
   app.useGlobalInterceptors(new ResponseInterceptor());
 
-  // Swagger/OpenAPI: development only
   if (configService.get<string>('NODE_ENV') !== 'production') {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('AI COO API')
-      .setDescription('AI Chief Operating Officer for Indonesian UMKM')
-      .setVersion('0.1.0')
+      .setDescription('Platform Operasional & AI Chief Operating Officer untuk UMKM Indonesia')
+      .setVersion('2.0.0')
       .addBearerAuth()
       .build();
 
@@ -56,8 +61,13 @@ async function bootstrap() {
   }
 
   await app.listen(port);
-  console.log(`\n🚀 AI COO API server listening on http://localhost:${port}`);
-  console.log(`📚 Swagger documentation available at http://localhost:${port}/api/docs\n`);
+  logger.info('AI COO API server listening', {
+    url: `http://localhost:${port}`,
+    swagger:
+      configService.get<string>('NODE_ENV') !== 'production'
+        ? `http://localhost:${port}/api/docs`
+        : null,
+  });
 }
 
 void bootstrap();

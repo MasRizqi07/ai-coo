@@ -30,6 +30,7 @@ export class CreateCustomerUseCase {
       companyId,
       name: command.dto.name,
       email: command.dto.email,
+      address: command.dto.address,
       phone: command.dto.phone ? IndonesianPhone.create(command.dto.phone) : undefined,
     });
 

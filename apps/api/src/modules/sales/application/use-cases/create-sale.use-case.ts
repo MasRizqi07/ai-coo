@@ -5,7 +5,7 @@ import {
   ISaleRepository,
   SALE_REPOSITORY,
 } from '../../domain/repositories/sale.repository.interface';
-import { CreateSaleDto } from '../../dto/create-sale.dto';
+import { CreateSaleDto } from '@ai-coo/shared-types';
 import { TenantContext } from '../../../../common/context/tenant-context';
 
 export interface CreateSaleCommand {
@@ -30,17 +30,20 @@ export class CreateSaleUseCase {
       SaleItem.create({
         productId: item.productId,
         quantity: item.quantity,
-        priceAtSale: 0, // Calculated dynamically by the repository from product price
+        priceAtSale: 0,
       }),
     );
 
     const sale = Sale.create({
       companyId,
       customerId: command.dto.customerId || null,
-      amount: 0, // Calculated dynamically by the repository
+      cashierId: TenantContext.getUserId() ?? null,
+      discountAmount: command.dto.discountAmount ?? 0,
+      amount: 0,
       paymentMethod: command.dto.paymentMethod,
       paidAmount: command.dto.paidAmount,
       changeAmount: command.dto.changeAmount,
+      dueDate: command.dto.dueDate ? new Date(command.dto.dueDate) : null,
       notes: command.dto.notes,
       items: saleItems,
     });

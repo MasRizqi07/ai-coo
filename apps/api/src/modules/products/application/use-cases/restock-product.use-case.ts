@@ -21,6 +21,22 @@ export class RestockProductUseCase {
   ) {}
 
   async execute(command: RestockProductCommand): Promise<Product> {
+    if (this.productRepository.restockAtomic) {
+      const updated = await this.productRepository.restockAtomic(
+        command.productId,
+        command.dto.quantity,
+        {
+          unitCost: command.dto.unitCost,
+          notes: command.dto.notes,
+          actorUserId: TenantContext.getUserId(),
+        },
+      );
+      if (!updated) {
+        throw new NotFoundException('Produk tidak ditemukan');
+      }
+      return updated;
+    }
+
     const product = await this.productRepository.findById(command.productId);
     const companyId = TenantContext.getCompanyId() || command.companyId;
 

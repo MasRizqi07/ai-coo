@@ -16,10 +16,12 @@ describe('HealthController', () => {
     expect(controller).toBeDefined();
   });
 
-  it('should return ok status', () => {
-    const result = controller.check();
+  it('should return ok status with service diagnostics', async () => {
+    const result = await controller.check();
     expect(result.status).toBe('ok');
     expect(result.timestamp).toBeDefined();
+    expect(typeof result.latencyMs).toBe('number');
+    expect(result.services.database.status).toBe('up');
     expect(() => new Date(result.timestamp)).not.toThrow();
   });
 });
