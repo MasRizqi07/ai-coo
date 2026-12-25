@@ -1,79 +1,58 @@
-# AI COO Backend API
+# `@ai-coo/api`: NestJS 11 Clean Architecture Backend
 
-A progressive Node.js framework for building efficient and scalable server-side applications.
+Backend REST API dan BullMQ Worker untuk **AI COO**, dibangun dengan **NestJS 11**, **Prisma 5.22**, **PostgreSQL 16 (FORCE RLS)**, **Redis 7**, dan **Zod**.
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Arsitektur Modul (`src/`)
 
-## Project setup
-
-```bash
-$ pnpm install
+```text
+apps/api/src/
+├── common/
+│   ├── context/        # AsyncLocalStorage TenantContext ({ companyId, userId, role })
+│   ├── decorators/     # @Public(), @Roles()
+│   ├── domain/         # Base Entity, ValueObject, Money, IndonesianPhone
+│   ├── filters/        # Global HttpExceptionFilter + Prisma error mapper (P2002/P2025/P2003)
+│   ├── guards/         # RolesGuard, sliding-window RateLimitGuard
+│   ├── interceptors/   # TenantInterceptor, ResponseInterceptor
+│   ├── pipes/          # ZodValidationPipe (@ai-coo/validation)
+│   ├── prisma/         # PrismaService (withTenantTransaction, withAuthTransaction)
+│   └── utils/          # WIB (Asia/Jakarta) date boundary utilities
+└── modules/
+    ├── auth/           # Register, Login, /auth/me, JwtAuthGuard
+    ├── companies/      # Profil usaha, pajak, struk, onboarding completion
+    ├── team/           # CRUD akun staf/kasir & reset password (OWNER)
+    ├── products/       # Katalog, restok, opname FOR UPDATE, inventory_movements
+    ├── customers/      # CRM pelanggan & saldo kasbon
+    ├── sales/          # POS atomik, settle-kasbon FOR UPDATE, void lintas hari
+    ├── shifts/         # Buka/tutup shift kasir & Z-Report
+    ├── expenses/       # Pengeluaran operasional harian & tautan kas shift
+    ├── dashboard/      # KPI WIB, grafik tren, ProjectionRebuilderService (CQRS)
+    ├── ai-insights/    # Cache-first briefing, BullMQ 06:00 WIB scheduler, action tracking
+    └── health/         # /health (PostgreSQL & Redis latency probe)
 ```
 
-## Compile and run the project
+---
+
+## Perintah Penting
 
 ```bash
-# development
-$ pnpm run start
+# Development watch mode (port 3001)
+pnpm --filter @ai-coo/api dev
 
-# watch mode
-$ pnpm run start:dev
+# Typecheck & Lint
+pnpm --filter @ai-coo/api typecheck
+pnpm --filter @ai-coo/api lint
 
-# production mode
-$ pnpm run start:prod
+# Unit Tests (16 suites, 51 tests)
+pnpm --filter @ai-coo/api test
+
+# Real-DB E2E & Non-Superuser RLS Tests (4 suites, 11 tests; memerlukan Docker)
+pnpm --filter @ai-coo/api test:e2e
+
+# Production Build & Run
+pnpm --filter @ai-coo/api build
+node apps/api/dist/main.js
 ```
 
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Swagger OpenAPI tersedia di `http://localhost:3001/api/docs` saat server berjalan. Lihat [docs/API.md](../../docs/API.md) untuk daftar endpoint lengkap.

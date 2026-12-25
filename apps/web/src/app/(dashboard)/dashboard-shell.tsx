@@ -33,7 +33,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [isOffline, setIsOffline] = React.useState(false);
-  const [isOnboardingOpen, setIsOnboardingOpen] = React.useState(() => {
+   const [isOnboardingOpen, setIsOnboardingOpen] = React.useState(() => {
     return Boolean(
       userProfile?.role === 'OWNER' && !userProfile?.company?.onboardingCompletedAt,
     );

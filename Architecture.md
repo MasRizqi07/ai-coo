@@ -1,413 +1,186 @@
-# System Architecture Document
-## AI COO — Technical & Enterprise Architecture Specification
+# System Architecture Document: AI COO
 
-## 1. Executive System Architecture Overview
+Dokumen ini menjelaskan arsitektur teknis menyeluruh **AI COO** (monorepo pnpm + Turborepo dengan Next.js 15 App Router, NestJS 11 Clean Architecture, Prisma 5.22, PostgreSQL 16 RLS, dan Redis 7 + BullMQ).
 
-**AI COO** mengadopsi pola **Modular Monorepo** berbasis **Clean Architecture** (Domain-Driven Design principles) di sisi backend (NestJS 11) dan **Modern Hybrid Architecture** (Server Components + Server Actions + Client Views) di sisi frontend (Next.js 15).
+---
 
-Sistem ini didesain untuk mencapai tiga tujuan teknis utama:
-1. **Strict Multi-Tenancy**: Pemisahan data absolut antartenant (`Company`) dengan *zero cross-tenant leakage* menggunakan *AsyncLocalStorage Context*.
-2. **Deterministic Reliability**: Transaksi kasir POS atomik (*ACID compliant*) dengan pengurangan stok real-time.
-3. **Resilient AI Pipeline**: Analisis operasional berbasis LLM yang terlindung dari *external service failure* menggunakan *multi-tiered caching & fallback strategy*.
+## 1. Gambaran Besar Arsitektur
+
+AI COO dirancang di atas empat pilar arsitektur:
+1. **Isolasi Multi-Tenant Berlapis (Defense-in-Depth):** Setiap query memakai filter `companyId` dari `TenantContext` (`AsyncLocalStorage`) sekaligus terikat `set_config('app.current_tenant_id', companyId, true)` secara transaction-local pada PostgreSQL 16 dengan `FORCE ROW LEVEL SECURITY` di 16 tabel tenant.
+2. **Integritas Transaksi & Akuntansi Atomik:** Transaksi POS, pengurangan stok kondisional (`stockQuantity >= qty`), pelunasan kasbon (`SELECT ... FOR UPDATE`), pembatalan transaksi (void), dan rekonsiliasi shift kasir dijalankan secara atomik di dalam Prisma `$transaction`.
+3. **Proyeksi Read-Model CQRS Berbasis WIB (`Asia/Jakarta`):** Penulisan transaksi secara inline memperbarui tabel ringkasan harian (`daily_sales_summaries`, `product_velocity_daily`, `daily_cashflow_summaries`), disertai mekanisme rebuild deterministik idempoten (`POST /dashboard/projections/rebuild`).
+4. **Pipeline AI Cache-First & Resilien:** Endpoint baca (`GET /ai-insights/latest`) tidak pernah memblokir request dengan panggilan OpenAI sinkron. Generasi baru berjalan via scheduler BullMQ pukul `06:00 WIB` per tenant atau trigger manual berbatas rate limit, dengan fallback deterministik yang tetap disimpan di PostgreSQL.
 
 ```mermaid
-graph TD
-    subgraph Client Layer
-        Browser["Web Browser / Tablet / Mobile"]
+flowchart TD
+    Browser["Browser Desktop / Tablet Kasir / Mobile"] --> Web["Next.js 15 App Router (apps/web :3000)"]
+    Web --> Actions["Server Actions + HttpOnly Cookie JWT"]
+    Actions --> Api["NestJS 11 API (apps/api :3001)"]
+
+    subgraph SecurityPipeline["Request Security Pipeline"]
+        RateLimit["RateLimitGuard (Sliding Window)"]
+        JwtGuard["JwtAuthGuard (Strict sub, companyId, role)"]
+        RolesGuard["RolesGuard (OWNER vs STAFF)"]
+        TenantInt["TenantInterceptor (AsyncLocalStorage)"]
+        ZodPipe["ZodValidationPipe (@ai-coo/validation)"]
     end
 
-    subgraph Presentation & Edge Layer
-        NextJS["Next.js 15 App Router (apps/web)<br/>Port: 3000"]
-        ServerAction["Server Actions (Internal RPC)"]
-        ClientView["Client Interactive Views (React 19)"]
-    end
+    Api --> RateLimit --> JwtGuard --> RolesGuard --> TenantInt --> ZodPipe
+    ZodPipe --> Domain["Domain Use Cases & Services"]
+    Domain --> Prisma["PrismaService (withTenantTransaction / withAuthTransaction)"]
+    Prisma --> PG[("PostgreSQL 16 (17 Tables, 16 FORCE RLS)")]
 
-    subgraph API & Domain Gateway Layer
-        NestAPI["NestJS 11 API Gateway (apps/api)<br/>Port: 3001"]
-        JwtGuard["JwtAuthGuard (Public/Private Route Filter)"]
-        TenantContext["TenantInterceptor & AsyncLocalStorage"]
-        ZodPipe["ZodValidationPipe (Strict DTO Schemas)"]
-    end
-
-    subgraph Application & Use Cases Layer
-        AuthUC["Auth Service & Use Cases"]
-        SalesUC["CreateSale Use Case (Atomic Transaction)"]
-        ProductUC["Create / Restock Product Use Cases"]
-        CustomerUC["Create / Segment Customer Use Cases"]
-        AIUC["GenerateInsights Use Case"]
-        AnalyticsSvc["Analytics Aggregation Service"]
-    end
-
-    subgraph Background Processing & Cache
-        BullWorker["BullMQ Worker (ai-insights queue)"]
-        BullScheduler["Cron Scheduler (06:00 WIB Daily)"]
-        RedisCache["Redis (Queue Broker & Insight Cache)"]
-    end
-
-    subgraph External Intelligence
-        OpenAI["OpenAI API (GPT-4o-mini / Structured JSON)"]
-    end
-
-    subgraph Persistence Layer
-        PrismaRepo["Prisma Repositories (Data Access Layer)"]
-        Postgres[("PostgreSQL 16 Database")]
-    end
-
-    Browser -->|HTTPS| NextJS
-    NextJS --> ClientView
-    ClientView --> ServerAction
-    ServerAction -->|REST API with Bearer Token| NestAPI
-
-    NestAPI --> JwtGuard
-    JwtGuard --> TenantContext
-    TenantContext --> ZodPipe
-
-    ZodPipe --> AuthUC
-    ZodPipe --> SalesUC
-    ZodPipe --> ProductUC
-    ZodPipe --> CustomerUC
-    ZodPipe --> AIUC
-
-    SalesUC --> PrismaRepo
-    ProductUC --> PrismaRepo
-    CustomerUC --> PrismaRepo
-    AuthUC --> PrismaRepo
-
-    AIUC --> AnalyticsSvc
-    AIUC --> RedisCache
-    AIUC --> OpenAI
-    AIUC --> PrismaRepo
-
-    BullScheduler -->|Push Job| RedisCache
-    RedisCache -->|Consume Job| BullWorker
-    BullWorker --> AIUC
-
-    PrismaRepo -->|SQL via Prisma Client| Postgres
+    Domain --> Redis[("Redis 7 (Cache + BullMQ Queue)")]
+    Scheduler["AiInsightsScheduler (06:00 WIB Fan-Out)"] --> Redis
+    Redis --> Worker["AiInsightsProcessor (BullMQ Worker)"]
+    Worker --> OpenAI["OpenAI Structured JSON / Deterministic Rules"]
+    Worker --> PG
 ```
 
 ---
 
-## 2. Monorepo Structure & Dependency Topology
+## 2. Struktur Monorepo & Grafik Dependensi
 
-Proyek diatur menggunakan **pnpm workspaces** yang diorkestrasi oleh **Turborepo** (`turbo.json`) untuk caching build, linting paralel, dan pengujian otomatis.
-
-```
+```text
 ai-coo/
 ├── apps/
-│   ├── api/                     # Backend API (NestJS 11)
-│   │   ├── src/
-│   │   │   ├── common/          # Interceptors, Guards, Pipes, Context, Types
-│   │   │   ├── modules/         # Domain Modules (Auth, Companies, Customers, Products, Sales, AI, Health)
-│   │   │   └── main.ts          # Application Bootstrap & Swagger Setup
-│   │   └── test/                # E2E Isolation & Integration Tests
-│   └── web/                     # Frontend Application (Next.js 15)
+│   ├── api/                 # NestJS 11 Clean Architecture Backend
+│   │   ├── src/common/      # TenantContext, PrismaService, Guards, Filters, WIB Utils
+│   │   ├── src/modules/     # auth, companies, team, products, customers, sales, shifts, expenses, dashboard, ai-insights, health
+│   │   └── test/            # Real-DB E2E & Non-Superuser RLS Isolation Tests
+│   └── web/                 # Next.js 15 App Router Frontend
 │       └── src/
-│           ├── app/             # App Router Pages & Layouts
-│           │   ├── (auth)/      # Login & Register Pages
-│           │   ├── (dashboard)/ # Authenticated Dashboard Shell & Views
-│           │   └── actions/     # Next.js Server Actions (RPC Bridge to API)
-│           ├── components/      # UI Component Library (Card, Button, Input, Sidebar)
-│           └── lib/             # API Client, Utilities, Env Config
+│           ├── app/         # (auth), (dashboard), actions, privacy, terms, page.tsx
+│           ├── components/  # Nusantara Ledger UI Primitives & Domain Components
+│           └── lib/         # fetchApi client, currency/WIB/CSV helpers
 ├── packages/
-│   ├── database/                # Prisma ORM Schema, Migrations, Client
-│   ├── shared-types/            # Canonical DTOs, Enums, Interfaces (.d.ts bundle)
-│   ├── validation/              # Shared Zod Schemas (.d.ts bundle)
-│   └── eslint-config/           # Unified ESLint 9 Flat Config rules
-├── turbo.json                   # Build, Lint, Test Pipeline Caching Config
-├── pnpm-workspace.yaml          # Workspace definitions
-└── docker-compose.yml           # PostgreSQL & Redis infrastructure
+│   ├── database/            # Prisma schema, 4 SQL migrations, rls.sql, seed.cjs
+│   ├── shared-types/        # Canonical camelCase Enums, Interfaces, DTOs
+│   ├── validation/          # Shared Zod schemas (API + Web)
+│   ├── security/            # Helmet & CORS presets
+│   ├── logger/              # Structured Pino logger
+│   └── eslint-config/       # Shared ESLint 9 Flat Config
+└── docs/                    # Screenshots, API.md, DEPLOYMENT.md
 ```
 
-### Dependency Graph Matrix
-- `@ai-coo/shared-types` $\leftarrow$ Diimpor oleh: `@ai-coo/validation`, `@ai-coo/api`, `@ai-coo/web`.
-- `@ai-coo/validation` $\leftarrow$ Diimpor oleh: `@ai-coo/api`, `@ai-coo/web`.
-- `@ai-coo/database` $\leftarrow$ Diimpor oleh: `@ai-coo/api`.
+Grafik dependensi internal:
+- `@ai-coo/shared-types` dipakai oleh `@ai-coo/validation`, `@ai-coo/database`, `@ai-coo/api`, dan `@ai-coo/web`.
+- `@ai-coo/validation` dipakai oleh `@ai-coo/api` dan `@ai-coo/web`.
+- `@ai-coo/database`, `@ai-coo/security`, dan `@ai-coo/logger` dipakai oleh `@ai-coo/api`.
 
 ---
 
-## 3. Backend Architecture: Clean Architecture (NestJS 11)
+## 3. Isolasi Multi-Tenant & Transaction-Local RLS
 
-Modul bisnis utama (`products`, `customers`, `sales`, `ai-insights`) diimplementasikan mengikuti prinsip **Clean Architecture**:
+Penggunaan session-scoped `set_config(..., false)` tidak aman di balik connection pooling. AI COO memaksa seluruh query tenant berjalan di dalam `PrismaService.withTenantTransaction(companyId, fn)` yang mengeksekusi:
 
-```
-[ Domain Layer ]  <--  [ Application Layer ]  <--  [ Presentation Layer ]
-  (Entities)             (Use Cases / Svcs)         (Controllers & DTOs)
-       ^                         ^
-       |                         |
-[ Infrastructure Layer ] --------+
-  (Prisma Repos, BullMQ, Redis, OpenAI)
+```sql
+SELECT set_config('app.current_tenant_id', $1, true);
 ```
 
-### 3.1 Domain Layer
-- **Entities**: Objek domain murni tanpa ketergantungan framework.
-  - [`Product`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/products/domain/entities/product.entity.ts): Mengenkapsulasi status stok (`isLowStock()`, `isCriticalStock()`), aturan pengurangan stok, dan restock.
-  - [`Customer`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/customers/domain/entities/customer.entity.ts): Mengenkapsulasi perhitungan akumulasi pengeluaran dan status keaktifan.
-  - [`Sale`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/sales/domain/entities/sale.entity.ts): Mengenkapsulasi entitas penjualan dan validasi kuantitas item.
-- **Repository Interfaces**: Deklarasi kontrak abstraksi (e.g. [`IProductRepository`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/products/domain/repositories/product.repository.interface.ts), [`ICustomerRepository`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/customers/domain/repositories/customer.repository.interface.ts), [`ISaleRepository`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/sales/domain/repositories/sale.repository.interface.ts), [`IInsightRepository`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/ai-insights/domain/repositories/insight.repository.interface.ts)).
+Parameter ketiga `true` membatasi variabel sesi hanya pada transaksi aktif tersebut (`LOCAL`), sehingga koneksi pool tidak pernah membocorkan identitas tenant ke request lain.
 
-### 3.2 Application Layer (Use Cases & Interactors)
-- Menerapkan alur bisnis tanpa mengetahui detail database:
-  - [`CreateProductUseCase`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/products/application/use-cases/create-product.use-case.ts), [`RestockProductUseCase`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/products/application/use-cases/restock-product.use-case.ts).
-  - [`CreateCustomerUseCase`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/customers/application/use-cases/create-customer.use-case.ts).
-  - [`CreateSaleUseCase`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/sales/application/use-cases/create-sale.use-case.ts).
-  - [`GenerateInsightsUseCase`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/ai-insights/application/use-cases/generate-insights.use-case.ts): Mengkoordinasikan kalkulasi metrik lokal, caching Redis, prompt engineering, dan fallback.
-  - [`AnalyticsService`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/modules/ai-insights/application/services/analytics.service.ts): Mesin komputasi statistik murni (Revenue 7d vs 14d, Average Order Value, Customer Churn Count, Fastest Moving SKU).
-
-### 3.3 Infrastructure Layer
-- **Prisma Repositories**: Mengimplementasikan kontrak repositori domain menggunakan Prisma Client, menjamin query selalu tersaring berdasarkan `TenantContext.getCompanyId()`.
-- **OpenAiProvider**: Wrapper API OpenAI menggunakan model `gpt-4o-mini` dengan parameter `response_format: { type: 'json_schema', strict: true }`.
-- **AiInsightsProcessor (BullMQ)**: Worker antrean asynchronous yang memproses job terjadwal `generate-all-insights`.
-
-### 3.4 Presentation Layer
-- **Controllers**: Menerima request HTTP, memvalidasi DTO via Zod, dan mendelegasikan ke use case yang sesuai.
-- **Filters & Interceptors**:
-  - `TenantInterceptor`: Memvalidasi payload JWT dan menginisialisasi context tenant via `AsyncLocalStorage`.
-  - `JwtAuthGuard`: Proteksi rute global secara default; rute publik dianotasi dengan `@Public()`.
-  - `ZodValidationPipe`: Validasi skema Zod secara otomatis dengan error mapping terstruktur.
-
----
-
-## 4. Multi-Tenancy & Isolation Architecture
-
-Sistem menjamin **Multi-Tenancy Tingkat Tinggi (Shared Database, Shared Schema, Strict Logical Isolation)**.
+Untuk bootstrap autentikasi sebelum tenant diketahui (`/auth/login`, `/auth/register`, dan cek duplikasi email pada `/team`), sistem memakai `PrismaService.withAuthTransaction('lookup' | 'register', fn)` yang membatasi kebijakan RLS tabel `users` secara sempit hanya pada transaksi tersebut.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Web Frontend / Kasir
-    participant Guard as JwtAuthGuard
-    participant Interceptor as TenantInterceptor
-    participant Context as TenantContext (AsyncLocalStorage)
-    participant Controller as SalesController
-    participant UseCase as CreateSaleUseCase
-    participant Repo as PrismaSaleRepository
-    participant DB as PostgreSQL
+    actor User as Kasir / Pemilik
+    participant Web as Next.js Server Action
+    participant Guard as JwtAuthGuard + RolesGuard
+    participant Int as TenantInterceptor
+    participant Repo as Prisma Repository
+    participant PG as PostgreSQL 16 (FORCE RLS)
 
-    Client->>Guard: POST /sales (Bearer JWT)
-    Guard->>Guard: Verify JWT Secret & Expiry
-    Guard-->>Interceptor: Pass (req.user populated)
-    Interceptor->>Context: TenantContext.run(companyId, next.handle())
-    Context->>Controller: In Context Scope
-    Controller->>UseCase: execute(dto)
-    UseCase->>Repo: save(saleEntity)
-    Repo->>Context: TenantContext.getCompanyId()
-    Context-->>Repo: Returns "comp_123"
-    Repo->>DB: prisma.sale.create({ data: { companyId: "comp_123", ... } })
-    DB-->>Repo: Success
-    Repo-->>UseCase: Done
-    UseCase-->>Controller: Sale Record
-    Controller-->>Client: 201 Created (Envelope JSON)
+    User->>Web: Submit transaksi / mutasi
+    Web->>Guard: HTTP Request + Bearer JWT
+    Guard->>Guard: Validasi token (sub, companyId, role) & RBAC
+    Guard->>Int: Request terautentikasi
+    Int->>Repo: TenantContext.run({ companyId, userId, role })
+    Repo->>PG: BEGIN; SELECT set_config('app.current_tenant_id', companyId, true)
+    Repo->>PG: Query dengan WHERE company_id = companyId
+    PG-->>Repo: Hanya baris milik tenant aktif (RLS verified)
+    Repo->>PG: COMMIT
+    Repo-->>Web: Canonical camelCase JSON
 ```
-
-### AsyncLocalStorage Mechanism
-Diimplementasikan dalam [`TenantContext`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/api/src/common/context/tenant-context.ts):
-```typescript
-export class TenantContext {
-  private static readonly storage = new AsyncLocalStorage<{ companyId: string }>();
-
-  static run<T>(companyId: string, fn: () => Promise<T>): Promise<T> {
-    return this.storage.run({ companyId }, fn);
-  }
-
-  static getCompanyId(): string {
-    const store = this.storage.getStore();
-    if (!store?.companyId) {
-      throw new UnauthorizedException('Tenant context is missing or invalid');
-    }
-    return store.companyId;
-  }
-}
-```
-**Keunggulan**: Mengeliminasi risiko kelalaian developer meneruskan `companyId` secara manual di setiap parameter fungsi internal. Jika ada repositori mencoba mengakses database tanpa context, eksekusi langsung gagal (*fail-fast*).
 
 ---
 
-## 5. AI Insights & Multi-Tier Resiliency Architecture
+## 4. Model Data & ERD (17 Tabel PostgreSQL)
 
-```mermaid
-flowchart TD
-    Start(["Generate Daily Insight"]) --> CheckCache{"Redis Cache<br/>Tersedia & Valid?"}
-    CheckCache -- "Ya (Hit)" --> ReturnCache["Kembalikan Data Insight dari Redis"]
-    CheckCache -- "Tidak (Miss / Expired)" --> FetchData["Kumpulkan Metrik Real: Penjualan, Stok, CRM"]
-
-    FetchData --> Aggregate["Kompilasi Metrik via AnalyticsService"]
-    Aggregate --> CallAI{"Koneksi OpenAI<br/>(gpt-4o-mini)"}
-
-    CallAI -- "Sukses" --> ParseJSON["Validasi JSON Schema Output"]
-    ParseJSON --> SaveDB["Simpan ke DB (Tabel insights)"]
-    SaveDB --> SetRedis["Simpan ke Redis (TTL 24 Jam)"]
-    SetRedis --> ReturnFresh["Kembalikan Insight Segar (isStale: false)"]
-
-    CallAI -- "Gagal / Timeout" --> Retry{"Retry Loop<br/>(Maks. 2x)"}
-    Retry -- "Gagal Total" --> StaleFallback{"Insight Terakhir di DB<br/>Tersedia?"}
-
-    StaleFallback -- "Ya" --> ReturnStale["Kembalikan Insight Terakhir (isStale: true)"]
-    StaleFallback -- "Tidak" --> ReturnDefault["Kembalikan Default Onboarding Insight (isStale: true)"]
-```
-
-### Multi-Tier Fallback Policy:
-1. **Tier 1 (Hot Cache)**: Redis In-Memory Key `insights:{companyId}:latest` (TTL 86.400 detik / 24 jam).
-2. **Tier 2 (Fresh AI Generation)**: OpenAI GPT-4o-mini dengan prompt parameter terverifikasi (bebas halusinasi metrik).
-3. **Tier 3 (Persistent Database History)**: Query database PostgreSQL pada tabel `insights` terurut tanggal terbaru (`generatedAt desc`).
-4. **Tier 4 (Hardcoded Intelligent Fallback)**: Template operasional bisnis UMKM default terstruktur dengan bendera `isStale: true` sehingga antarmuka pengguna tidak pernah *blank* atau *crash*.
-
----
-
-## 6. Database Architecture & Relational Model
+Skema lengkap didefinisikan di [packages/database/prisma/schema.prisma](./packages/database/prisma/schema.prisma) dan diterapkan melalui 4 migrasi SQL di [packages/database/prisma/migrations/](./packages/database/prisma/migrations/).
 
 ```mermaid
 erDiagram
-    Company ||--o{ User : "has many"
-    Company ||--o{ Customer : "has many"
-    Company ||--o{ Product : "has many"
-    Company ||--o{ Sale : "has many"
-    Company ||--o{ Insight : "has many"
+    Company ||--o{ User : "memiliki"
+    Company ||--o{ Customer : "memiliki"
+    Company ||--o{ Product : "memiliki"
+    Company ||--o{ Sale : "memiliki"
+    Company ||--o{ CashierShift : "memiliki"
+    Company ||--o{ KasbonPayment : "memiliki"
+    Company ||--o{ InventoryMovement : "memiliki"
+    Company ||--o{ Expense : "memiliki"
+    Company ||--o{ Insight : "memiliki"
+    Company ||--o{ AuditLog : "memiliki"
+    Company ||--o{ DailySalesSummary : "agregasi"
+    Company ||--o{ ProductVelocityDaily : "agregasi"
+    Company ||--o{ DailyCashflowSummary : "agregasi"
+    Company ||--o{ ProjectionCheckpoint : "checkpoint"
 
-    Customer ||--o{ Sale : "places"
-    Product ||--o{ SaleItem : "referenced in"
-    Sale ||--|{ SaleItem : "contains"
-
-    Company {
-        string id PK
-        string name
-        BusinessType businessType
-        string phone
-        string address
-        DateTime createdAt
-        DateTime updatedAt
-    }
-
-    User {
-        string id PK
-        string companyId FK
-        string email UK
-        string passwordHash
-        string name
-        Role role
-        DateTime createdAt
-        DateTime updatedAt
-    }
-
-    Customer {
-        string id PK
-        string companyId FK
-        string name
-        string phone
-        string email
-        Decimal totalSpent
-        DateTime lastPurchaseAt
-        DateTime deletedAt
-        DateTime createdAt
-        DateTime updatedAt
-    }
-
-    Product {
-        string id PK
-        string companyId FK
-        string name
-        string sku
-        string category
-        Decimal price
-        int stockQuantity
-        int minStockLevel
-        DateTime deletedAt
-        DateTime createdAt
-        DateTime updatedAt
-    }
-
-    Sale {
-        string id PK
-        string companyId FK
-        string customerId FK
-        Decimal amount
-        PaymentMethod paymentMethod
-        Decimal paidAmount
-        Decimal changeAmount
-        string notes
-        DateTime date
-        DateTime createdAt
-    }
-
-    SaleItem {
-        string id PK
-        string saleId FK
-        string productId FK
-        int quantity
-        Decimal priceAtSale
-    }
-
-    Insight {
-        string id PK
-        string companyId FK
-        InsightType type
-        Json content
-        DateTime generatedAt
-    }
+    Customer ||--o{ Sale : "bertransaksi"
+    CashierShift ||--o{ Sale : "mencatat"
+    CashierShift ||--o{ KasbonPayment : "menerima"
+    CashierShift ||--o{ Expense : "mengeluarkan"
+    Sale ||--|{ SaleItem : "berisi"
+    Sale ||--o{ KasbonPayment : "dilunasi"
+    Product ||--o{ SaleItem : "terjual"
+    Product ||--o{ InventoryMovement : "mutasi"
+    Product ||--o{ ProductVelocityDaily : "kecepatan"
+    Insight ||--o{ InsightActionExecution : "eksekusi"
 ```
 
-### Indeks Kinerja Kunci
-- `customers([companyId, deletedAt])`: Mempercepat pemindaian CRM aktif per tenant.
-- `products([companyId, deletedAt])`: Mempercepat katalog POS dan evaluasi alert stok kritis.
-- `sales([companyId])` & `sales([customerId])`: Mempercepat agregasi omset 7 hari dan riwayat transaksi pelanggan.
-- `sale_items([saleId])` & `sale_items([productId])`: Mempercepat analisis produk terlaris (*fast-moving product*).
+### Constraint & Indeks Kritis
+- **Partial Unique Index SKU Aktif:** `UNIQUE ("company_id", "sku") WHERE "deleted_at" IS NULL AND "sku" IS NOT NULL` sehingga produk yang sudah dihapus lunak tidak memblokir pemakaian ulang SKU.
+- **Partial Unique Index Shift Aktif:** `UNIQUE ("company_id", "user_id") WHERE "status" = 'OPEN'` menjamin satu kasir maksimal memiliki satu shift terbuka sekaligus.
+- **Tenant-Scoped Checkpoints:** `projection_checkpoints` menggunakan primary key komposit `("company_id", "name")`.
 
 ---
 
-## 7. Frontend Architecture (Next.js 15)
+## 5. Arsitektur CQRS Read Models & Rebuild
 
-```
-apps/web/src/
-├── app/
-│   ├── (auth)/
-│   │   ├── login/page.tsx           # Form Login
-│   │   └── register/page.tsx        # Form Pendaftaran UMKM
-│   ├── (dashboard)/
-│   │   ├── layout.tsx               # Server Layout (Session Auth Guard)
-│   │   ├── dashboard-shell.tsx      # Interactive Layout Wrapper (Sidebar, Header, Mobile Nav)
-│   │   ├── dashboard/               # Server Component (page.tsx) -> DashboardClientView (client-view.tsx)
-│   │   ├── sales/                   # Server Component (page.tsx) -> SalesClientView (client-view.tsx)
-│   │   ├── products/                # Server Component (page.tsx) -> ProductsClientView (client-view.tsx)
-│   │   ├── customers/               # Server Component (page.tsx) -> CustomersClientView (client-view.tsx)
-│   │   └── settings/                # Server Component (page.tsx) -> SettingsClientView (client-view.tsx)
-│   ├── actions/                     # Next.js Server Actions ('use server')
-│   │   ├── auth.ts                  # loginAction, registerAction, logoutAction, getToken
-│   │   ├── companies.ts             # updateCompanyAction
-│   │   ├── customers.ts             # createCustomerAction, deleteCustomerAction
-│   │   ├── products.ts              # createProductAction, restockProductAction, deleteProductAction
-│   │   └── sales.ts                 # createSaleAction
-│   └── page.tsx                     # High-conversion Landing Page
-```
+Setiap operasi penulisan (create sale, void sale, settle kasbon, create/delete expense) memperbarui proyeksi secara sinkron dalam transaksi yang sama:
+1. **`daily_sales_summaries`:** Omset kotor/bersih, HPP, jumlah transaksi, void, dan breakdown metode pembayaran per tanggal WIB.
+2. **`product_velocity_daily`:** Unit terjual, omset, dan total HPP per produk per tanggal WIB (dipakai oleh Dashboard dan AI Insights tanpa scan penuh tabel `sale_items`).
+3. **`daily_cashflow_summaries`:** Arus kas masuk terealisasi (POS tunai/QRIS/transfer + pelunasan kasbon) dan pengeluaran harian (`expense_cash_out`, `expense_non_cash_out`, `net_cashflow`, `net_profit_estimate`).
+4. **`projection_checkpoints`:** Mencatat waktu rebuild terakhir per tenant.
 
-### Pola Integrasi Server Action & API Client
-1. Komponen halaman (`page.tsx`) membaca cookie session `ai_coo_token` di server.
-2. Memanggil endpoint NestJS menggunakan utilitas internal [`fetchApi<T>()`](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/apps/web/src/lib/api.ts) dengan opsi token Bearer.
-3. Mengoper data awal (*initial props*) ke Client View (`client-view.tsx`).
-4. Seluruh interaksi mutasi (e.g. `Tambah Produk`, `Proses Transaksi`, `Restock`) memanggil Server Actions yang mengeksekusi revalidasi path Next.js (`revalidatePath`) secara otomatis.
+Pemilik toko dapat menjalankan rekonsiliasi penuh kapan saja melalui `POST /dashboard/projections/rebuild` ([projection-rebuilder.service.ts](./apps/api/src/modules/dashboard/projection-rebuilder.service.ts)) yang menghapus lalu memutar ulang seluruh sumber kebenaran transaksi tenant secara deterministik.
 
 ---
 
-## 8. Security & Production Deployment Topology
+## 6. Pipeline AI Insights & Resiliensi
 
-### 8.1 Keamanan Aplikasi
-- **HTTP Headers**: Perlindungan Helmet aktif pada backend NestJS (`X-Frame-Options`, `Content-Security-Policy`, `X-Content-Type-Options`).
-- **Cookie Security**: Token disimpan dengan opsi `httpOnly: true`, `sameSite: 'lax'`, dan `secure: true` pada mode produksi.
-- **CORS Protection**: Hanya origin frontend Next.js yang diizinkan melakukan pertukaran request API.
-- **Password Hashing**: Algoritma Bcrypt dengan salt cost factor 10.
+```mermaid
+flowchart TD
+    Get["GET /ai-insights/latest"] --> RedisHit{"Cache Redis Valid?"}
+    RedisHit -- "Ya" --> ReturnCache["Kembalikan dari Redis (source: cache)"]
+    RedisHit -- "Tidak" --> DbHit{"Ada di PostgreSQL?"}
+    DbHit -- "Ya" --> WarmCache["Isi Redis + Kembalikan (source: database)"]
+    DbHit -- "Tidak" --> DetRead["Susun Briefing Deterministik Read-Only"]
 
-### 8.2 Topologi Kontainer & Produksi
+    Trigger["BullMQ 06:00 WIB / POST /ai-insights/generate"] --> Gather["Kumpulkan Metrik + ProductVelocityDaily"]
+    Gather --> CallLLM{"OpenAI Structured JSON"}
+    CallLLM -- "Sukses" --> Ground["Grounding targetId ke DB + Simpan ke PostgreSQL + Redis"]
+    CallLLM -- "Gagal / Tanpa API Key" --> DetSave["Susun Briefing Deterministik + Simpan ke PostgreSQL + Redis"]
 ```
-                               Internet
-                                  │
-                       [Reverse Proxy / NGINX / Caddy]
-                                  │
-                 ┌────────────────┴────────────────┐
-                 ▼ (Port 3000)                     ▼ (Port 3001)
-         [Next.js 15 Web App]             [NestJS 11 API Gateway]
-                 │                                 │
-                 └──────────────┬──────────────────┘
-                                │
-                 ┌──────────────┴────────────────┐
-                 ▼                               ▼
-       [PostgreSQL 16 Database]         [Redis 7 Cluster / Standalone]
-         (Persistent Storage)             (BullMQ + Insights Cache)
-```
+
+Setiap rekomendasi tindakan (`actionItems`) dapat ditandai `PENDING`, `COMPLETED`, atau `DISMISSED` melalui `PATCH /ai-insights/:insightId/actions/:actionIndex`, disimpan pada tabel `insight_action_executions`, dan langsung membatalkan cache Redis agar status terbaru konsisten lintas perangkat.
+
+---
+
+## 7. Arsitektur Frontend (Next.js 15 App Router)
+
+- **Server Components (`page.tsx`):** Membaca cookie sesi `HttpOnly`, memeriksa RBAC di server (mengalihkan `STAFF` dari `/dashboard` dan `/insights` ke `/sales`), memuat data awal via [fetchApi](./apps/web/src/lib/api.ts), dan merender `ErrorState` jujur apabila API gagal.
+- **Server Actions (`src/app/actions/`):** Menangani seluruh mutasi (`auth`, `companies`, `team`, `products`, `customers`, `sales`, `shifts`, `expenses`, `insights`, `dashboard`, `health`), memvalidasi angka input, dan memanggil `revalidatePath` untuk semua rute terdampak.
+- **Dual-Theme & Aksesibilitas:** Skrip inisialisasi inline di [layout.tsx](./apps/web/src/app/layout.tsx) mencegah FOUC tema Dark/Light; seluruh overlay memakai `Modal` dan `Drawer` dengan focus trap, `Escape` handler, dan focus restoration.
