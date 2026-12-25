@@ -7,6 +7,7 @@ export interface ProductProps {
   sku?: string;
   category?: string | null;
   price: Money;
+  costPrice?: Money | null;
   stockQuantity: number;
   minStockLevel?: number;
   deletedAt?: Date | null;
@@ -35,6 +36,7 @@ export class Product extends Entity<ProductProps> {
         ...props,
         category: props.category ?? 'Umum',
         minStockLevel: props.minStockLevel ?? 10,
+        costPrice: props.costPrice ?? null,
         deletedAt: props.deletedAt ?? null,
         createdAt: props.createdAt ?? new Date(),
         updatedAt: props.updatedAt ?? new Date(),
@@ -71,21 +73,51 @@ export class Product extends Entity<ProductProps> {
     return this.props.price;
   }
 
+  public get costPrice(): Money | null | undefined {
+    return this.props.costPrice;
+  }
+
   public get deletedAt(): Date | null | undefined {
     return this.props.deletedAt;
   }
 
-  /**
-   * Domain behavior: Soft delete the product
-   */
+  public updateDetails(changes: {
+    name?: string;
+    sku?: string;
+    category?: string;
+    price?: Money;
+    costPrice?: Money | null;
+    minStockLevel?: number;
+  }): void {
+    if (changes.name !== undefined) {
+      if (changes.name.trim().length === 0) {
+        throw new Error('Product name is required');
+      }
+      this.props.name = changes.name.trim();
+    }
+    if (changes.sku !== undefined) {
+      this.props.sku = changes.sku || undefined;
+    }
+    if (changes.category !== undefined) {
+      this.props.category = changes.category || 'Umum';
+    }
+    if (changes.price !== undefined) {
+      this.props.price = changes.price;
+    }
+    if (changes.costPrice !== undefined) {
+      this.props.costPrice = changes.costPrice;
+    }
+    if (changes.minStockLevel !== undefined) {
+      this.props.minStockLevel = Math.max(1, changes.minStockLevel);
+    }
+    this.props.updatedAt = new Date();
+  }
+
   public softDelete(): void {
     this.props.deletedAt = new Date();
     this.props.updatedAt = new Date();
   }
 
-  /**
-   * Domain behavior: Restock the product
-   */
   public restock(quantity: number): void {
     if (quantity <= 0) {
       throw new Error('Restock quantity must be positive');
@@ -94,9 +126,6 @@ export class Product extends Entity<ProductProps> {
     this.props.updatedAt = new Date();
   }
 
-  /**
-   * Domain behavior: Consume stock (e.g. for a sale)
-   */
   public consumeStock(quantity: number): void {
     if (quantity <= 0) {
       throw new Error('Consume quantity must be positive');

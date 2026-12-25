@@ -78,7 +78,7 @@ export default function RegisterPage() {
               Nama Toko / Usaha
             </Label>
             <div className="relative">
-              <Store className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <Store className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="companyName"
                 name="companyName"
@@ -119,7 +119,7 @@ export default function RegisterPage() {
               Nama Pemilik / Penanggung Jawab
             </Label>
             <div className="relative">
-              <User className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <User className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="userName"
                 name="userName"
@@ -136,7 +136,7 @@ export default function RegisterPage() {
               Alamat Email Login
             </Label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="email"
                 name="email"
@@ -151,17 +151,17 @@ export default function RegisterPage() {
 
           <div className="space-y-1.5">
             <Label htmlFor="password" required>
-              Kata Sandi (Minimal 6 Karakter)
+              Kata Sandi (Minimal 8 Karakter)
             </Label>
             <div className="relative">
-              <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
-                placeholder="••••••••"
+                placeholder="Minimal 8 karakter"
                 required
-                minLength={6}
+                minLength={8}
                 disabled={loading}
                 className="pl-10 pr-10"
               />

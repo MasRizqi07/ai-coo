@@ -40,8 +40,8 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname();
 
-  const navigation = [
-    { name: 'Ringkasan', href: '/dashboard', icon: LayoutDashboard },
+  const allNavigation = [
+    { name: 'Ringkasan', href: '/dashboard', icon: LayoutDashboard, ownerOnly: true },
     { name: 'Kasir POS', href: '/sales', icon: ShoppingBag, exact: true },
     { name: 'Riwayat Transaksi', href: '/sales/history', icon: History },
     {
@@ -52,9 +52,11 @@ export function Sidebar({
       badgeAlert: criticalStockCount > 0,
     },
     { name: 'Pelanggan', href: '/customers', icon: Users },
-    { name: 'Arsip AI', href: '/insights', icon: Brain },
+    { name: 'Arsip AI', href: '/insights', icon: Brain, ownerOnly: true },
     { name: 'Pengaturan', href: '/settings', icon: Settings },
   ];
+
+  const navigation = allNavigation.filter((item) => !item.ownerOnly || userRole === 'OWNER');
 
   // User initials
   const initials =
@@ -117,7 +119,7 @@ export function Sidebar({
 
         {/* Main Navigation */}
         <nav className="flex-1 space-y-1 px-3 py-5 overflow-y-auto">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
             Menu Operasional
           </p>
           {navigation.map((item) => {
@@ -153,7 +155,7 @@ export function Sidebar({
                     className={cn(
                       'px-2 py-0.5 text-[10px] font-bold rounded-full border',
                       item.badgeAlert
-                        ? 'bg-red-500/20 text-red-400 border-red-500/30 animate-pulse'
+                        ? 'bg-red-500/20 text-red-400 border-red-500/30 animate-pulse motion-reduce:animate-none'
                         : 'bg-slate-800 text-slate-400 border-slate-700',
                     )}
                   >
@@ -187,7 +189,7 @@ export function Sidebar({
                 >
                   {userRole}
                 </span>
-                <span className="text-[10px] text-slate-500 truncate">Sesi Aktif</span>
+                <span className="text-[10px] text-slate-400 truncate">Sesi Aktif</span>
               </div>
             </div>
           </div>

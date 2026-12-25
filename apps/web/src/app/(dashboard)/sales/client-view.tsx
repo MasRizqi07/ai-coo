@@ -37,7 +37,6 @@ interface SalesClientViewProps {
 }
 
 export default function SalesClientView({
-  initialSales,
   customers,
   products,
   storeName,
@@ -91,13 +90,6 @@ export default function SalesClientView({
     }, 0);
   }, [cartItems, getProduct]);
 
-  // Total cash sales today for Z-Report
-  const todayCashSales = React.useMemo(() => {
-    return initialSales
-      .filter((s) => s.paymentMethod === PaymentMethod.CASH)
-      .reduce((sum, s) => sum + Number(s.amount || 0), 0);
-  }, [initialSales]);
-
   // Add to cart handler
   const addToCart = (productId: string) => {
     const product = getProduct(productId);
@@ -146,16 +138,27 @@ export default function SalesClientView({
     setCartItems((prev) => prev.filter((item) => item.productId !== productId));
   };
 
-  // Spacebar / Enter shortcut for opening checkout
+  // Spacebar shortcut for opening checkout only when no modal is open
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if focus is in an input or textarea
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
+      if (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'BUTTON'
+      ) {
         return;
       }
 
-      if ((e.code === 'Space' || e.code === 'Enter') && cartItems.length > 0 && !isPaymentOpen && !isReceiptOpen) {
+      if (
+        e.code === 'Space' &&
+        cartItems.length > 0 &&
+        !isPaymentOpen &&
+        !isReceiptOpen &&
+        !isShiftOpen &&
+        !isCustomerModalOpen
+      ) {
         e.preventDefault();
         setIsPaymentOpen(true);
       }
@@ -163,7 +166,7 @@ export default function SalesClientView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cartItems.length, isPaymentOpen, isReceiptOpen]);
+  }, [cartItems.length, isPaymentOpen, isReceiptOpen, isShiftOpen, isCustomerModalOpen]);
 
   // Payment Confirmation Handler
   async function handleConfirmPayment(paymentData: {
@@ -204,7 +207,7 @@ export default function SalesClientView({
         cashierName,
         date: new Date(),
         customerName: customerObj?.name || 'Pelanggan Umum (Walk-in)',
-        customerPhone: customerObj?.phone,
+        customerPhone: customerObj?.phone || undefined,
         items: receiptItems,
         total: totalAmount,
         paymentMethod: paymentData.paymentMethod,
@@ -337,11 +340,11 @@ export default function SalesClientView({
           ) : filteredProducts.length === 0 ? (
             <Card className="p-8 text-center border-dashed border-slate-800">
               <div className="py-6 space-y-2">
-                <AlertCircle className="mx-auto h-8 w-8 text-slate-500" />
+                <AlertCircle className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="text-sm font-semibold text-slate-300">
                   Tidak ditemukan produk dengan kata kunci &quot;{searchQuery}&quot;
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400">
                   Coba gunakan kata kunci lain atau reset filter kategori.
                 </p>
               </div>
@@ -377,7 +380,7 @@ export default function SalesClientView({
 
                     <div>
                       <div className="flex items-start justify-between gap-1 mb-1">
-                        <span className="text-[10px] font-mono text-slate-500 truncate">
+                        <span className="text-[10px] font-mono text-slate-400 truncate">
                           {p.sku || 'SKU-AUTO'}
                         </span>
                         <span className="text-[9px] font-semibold text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded">
@@ -488,7 +491,7 @@ export default function SalesClientView({
                 </label>
 
                 {cartItems.length === 0 ? (
-                  <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 text-slate-500 space-y-2">
+                  <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 text-slate-400 space-y-2">
                     <ShoppingBag className="mx-auto h-8 w-8 text-slate-600" />
                     <p className="text-xs font-medium">Keranjang masih kosong.</p>
                     <p className="text-[11px] text-slate-600">
@@ -539,7 +542,7 @@ export default function SalesClientView({
                             <button
                               type="button"
                               onClick={() => removeFromCart(item.productId)}
-                              className="p-1.5 text-slate-500 hover:text-red-400 transition-colors cursor-pointer"
+                              className="p-1.5 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
                               aria-label="Hapus Item"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -590,6 +593,7 @@ export default function SalesClientView({
         isOpen={isPaymentOpen}
         onClose={() => setIsPaymentOpen(false)}
         totalAmount={totalAmount}
+        hasSelectedCustomer={Boolean(selectedCustomer)}
         onConfirm={handleConfirmPayment}
         loading={checkoutLoading}
       />
@@ -608,7 +612,6 @@ export default function SalesClientView({
       <ShiftModal
         isOpen={isShiftOpen}
         onClose={() => setIsShiftOpen(false)}
-        systemCashSales={todayCashSales}
       />
 
       {/* Quick Customer Modal */}

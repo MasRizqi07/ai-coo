@@ -26,7 +26,9 @@ export class PrismaCustomerRepository implements ICustomerRepository {
         name: record.name,
         phone: record.phone ? IndonesianPhone.create(record.phone) : undefined,
         email: record.email ?? undefined,
+        address: record.address ?? undefined,
         totalSpent: Money.create(Number(record.totalSpent)),
+        kasbonBalance: Money.create(Number(record.kasbonBalance)),
         lastPurchaseAt: record.lastPurchaseAt ?? undefined,
         deletedAt: record.deletedAt,
         createdAt: record.createdAt,
@@ -37,7 +39,6 @@ export class PrismaCustomerRepository implements ICustomerRepository {
   };
 
   async save(customer: Customer): Promise<void> {
-    // Assert companyId matches current tenant context
     if (customer.companyId !== this.companyId) {
       throw new Error('Tenant mismatch in customer save');
     }
@@ -46,9 +47,11 @@ export class PrismaCustomerRepository implements ICustomerRepository {
       where: { id: customer.id },
       update: {
         name: customer.name,
-        phone: customer.phone?.value,
-        email: customer.props.email,
+        phone: customer.phone?.value ?? null,
+        email: customer.props.email ?? null,
+        address: customer.props.address ?? null,
         totalSpent: customer.totalSpent.amount,
+        kasbonBalance: customer.kasbonBalance.amount,
         lastPurchaseAt: customer.props.lastPurchaseAt,
         deletedAt: customer.deletedAt,
         updatedAt: customer.props.updatedAt,
@@ -57,9 +60,11 @@ export class PrismaCustomerRepository implements ICustomerRepository {
         id: customer.id,
         companyId: customer.companyId,
         name: customer.name,
-        phone: customer.phone?.value,
-        email: customer.props.email,
+        phone: customer.phone?.value ?? null,
+        email: customer.props.email ?? null,
+        address: customer.props.address ?? null,
         totalSpent: customer.totalSpent.amount,
+        kasbonBalance: customer.kasbonBalance.amount,
         deletedAt: customer.deletedAt,
         createdAt: customer.props.createdAt,
         updatedAt: customer.props.updatedAt,

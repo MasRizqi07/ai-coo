@@ -12,7 +12,6 @@ import {
   Zap,
   ArrowRight,
   ArrowLeft,
-  Sparkles,
 } from 'lucide-react';
 
 import { createProductAction } from '../app/actions/products';
@@ -98,7 +97,7 @@ export function OnboardingWizard({
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <div className="h-9 w-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-              <Sparkles className="h-4.5 w-4.5" />
+              <Store className="h-4.5 w-4.5" />
             </div>
             <div>
               <p className="text-xs font-bold text-amber-400 uppercase tracking-wider">
@@ -172,7 +171,7 @@ export function OnboardingWizard({
                   <span className="p-2 rounded-xl bg-amber-500/10 text-amber-400 font-bold text-xs">
                     Kuliner & Warkop
                   </span>
-                  <span className="text-[10px] text-slate-500">4 Menu Siap Pakai</span>
+                  <span className="text-[10px] text-slate-400">4 Menu Siap Pakai</span>
                 </div>
                 <h4 className="font-bold text-white text-sm group-hover:text-amber-300">
                   Template Warkop / Cafe
@@ -191,7 +190,7 @@ export function OnboardingWizard({
                   <span className="p-2 rounded-xl bg-blue-500/10 text-blue-400 font-bold text-xs">
                     Retail & Toko
                   </span>
-                  <span className="text-[10px] text-slate-500">4 Barang Siap Pakai</span>
+                  <span className="text-[10px] text-slate-400">4 Barang Siap Pakai</span>
                 </div>
                 <h4 className="font-bold text-white text-sm group-hover:text-blue-300">
                   Template Toko Kelontong

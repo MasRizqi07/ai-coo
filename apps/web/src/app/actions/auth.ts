@@ -7,6 +7,14 @@ import { LoginDto, RegisterDto, UserProfile } from '@ai-coo/shared-types';
 
 const TOKEN_NAME = 'ai_coo_token';
 
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  secure: process.env.NODE_ENV === 'production',
+  maxAge: 60 * 60 * 24,
+  path: '/',
+};
+
 export async function loginAction(dto: LoginDto) {
   try {
     const response = await fetchApi<{ access_token: string }>('/auth/login', {
@@ -15,18 +23,13 @@ export async function loginAction(dto: LoginDto) {
     });
 
     const cookieStore = await cookies();
-    cookieStore.set(TOKEN_NAME, response.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: '/',
-    });
+    cookieStore.set(TOKEN_NAME, response.access_token, COOKIE_OPTIONS);
 
     return { success: true };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Login failed',
+      error: error instanceof Error ? error.message : 'Login gagal',
     };
   }
 }
@@ -39,18 +42,13 @@ export async function registerAction(dto: RegisterDto) {
     });
 
     const cookieStore = await cookies();
-    cookieStore.set(TOKEN_NAME, response.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: '/',
-    });
+    cookieStore.set(TOKEN_NAME, response.access_token, COOKIE_OPTIONS);
 
     return { success: true };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Registration failed',
+      error: error instanceof Error ? error.message : 'Pendaftaran gagal',
     };
   }
 }
@@ -75,4 +73,3 @@ export async function getMeAction(): Promise<UserProfile | null> {
     return null;
   }
 }
-

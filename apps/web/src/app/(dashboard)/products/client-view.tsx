@@ -6,6 +6,7 @@ import {
   Plus,
   Package,
   Trash2,
+  Pencil,
   RefreshCw,
   Boxes,
   FileSpreadsheet,
@@ -20,6 +21,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import {
   createProductAction,
+  updateProductAction,
   restockProductAction,
   deleteProductAction,
 } from '../../actions/products';
@@ -44,6 +46,10 @@ export default function ProductsClientView({
   const [restockProduct, setRestockProduct] = React.useState<Product | null>(null);
   const [restockQty, setRestockQty] = React.useState<number>(10);
   const [restockLoading, setRestockLoading] = React.useState(false);
+
+  // Edit Product Modal State
+  const [productToEdit, setProductToEdit] = React.useState<Product | null>(null);
+  const [editLoading, setEditLoading] = React.useState(false);
 
   // Delete Confirmation Modal State
   const [productToDelete, setProductToDelete] = React.useState<Product | null>(null);
@@ -112,6 +118,21 @@ export default function ProductsClientView({
       toast.error(res.error || 'Gagal menambah stok produk');
     }
     setRestockLoading(false);
+  }
+
+  async function handleEditProduct(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!productToEdit) return;
+    setEditLoading(true);
+    const formData = new FormData(e.currentTarget);
+    const res = await updateProductAction(productToEdit.id, formData);
+    if (res.success) {
+      toast.success(`Produk "${productToEdit.name}" berhasil diperbarui!`);
+      setProductToEdit(null);
+    } else {
+      toast.error(res.error || 'Gagal memperbarui produk');
+    }
+    setEditLoading(false);
   }
 
   async function handleConfirmDelete() {
@@ -342,9 +363,13 @@ export default function ProductsClientView({
                       description="Tidak ada data produk yang cocok dengan kriteria filter saat ini."
                       actionLabel={products.length === 0 ? 'Tambah Produk Pertama' : 'Reset Filter'}
                       onAction={() => {
-                        setSelectedCategory('Semua');
-                        setStatusFilter('ALL');
-                        setSearchQuery('');
+                        if (products.length === 0) {
+                          setShowAddModal(true);
+                        } else {
+                          setSelectedCategory('Semua');
+                          setStatusFilter('ALL');
+                          setSearchQuery('');
+                        }
                       }}
                     />
                   </td>
@@ -361,7 +386,7 @@ export default function ProductsClientView({
                           </div>
                           <div>
                             <p className="font-bold text-white text-xs sm:text-sm">{p.name}</p>
-                            <p className="text-[10px] font-mono text-slate-500">
+                            <p className="text-[10px] font-mono text-slate-400">
                               {p.sku || `SKU-${p.id.slice(0, 6)}`}
                             </p>
                           </div>
@@ -400,8 +425,19 @@ export default function ProductsClientView({
 
                           <button
                             type="button"
+                            onClick={() => setProductToEdit(p)}
+                            className="p-2 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                            aria-label="Edit Produk"
+                            title="Edit Produk"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => setProductToDelete(p)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            aria-label="Hapus Produk"
                             title="Hapus Produk"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -539,7 +575,7 @@ export default function ProductsClientView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="price" required>
                 Harga Jual (Rp)
@@ -548,12 +584,25 @@ export default function ProductsClientView({
                 id="price"
                 name="price"
                 type="number"
-                min={0}
+                min={1}
                 placeholder="18000"
                 required
               />
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="costPrice">Harga Modal / HPP (Opsional)</Label>
+              <Input
+                id="costPrice"
+                name="costPrice"
+                type="number"
+                min={0}
+                placeholder="10000"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="stockQuantity" required>
                 Stok Awal (Unit)
@@ -596,6 +645,97 @@ export default function ProductsClientView({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Edit Product Modal */}
+      <Modal
+        isOpen={Boolean(productToEdit)}
+        onClose={() => setProductToEdit(null)}
+        title="Edit Rincian Produk"
+        description="Perbarui nama, harga jual, harga modal (HPP), kategori, atau ambang stok minimum."
+        maxWidth="md"
+      >
+        {productToEdit && (
+          <form onSubmit={handleEditProduct} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-name" required>
+                Nama Produk
+              </Label>
+              <Input id="edit-name" name="name" defaultValue={productToEdit.name} required />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-sku">Kode SKU</Label>
+                <Input id="edit-sku" name="sku" defaultValue={productToEdit.sku || ''} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-category">Kategori</Label>
+                <Input
+                  id="edit-category"
+                  name="category"
+                  defaultValue={productToEdit.category || 'Umum'}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-price" required>
+                  Harga Jual (Rp)
+                </Label>
+                <Input
+                  id="edit-price"
+                  name="price"
+                  type="number"
+                  min={1}
+                  defaultValue={productToEdit.price}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-costPrice">HPP / Modal (Rp)</Label>
+                <Input
+                  id="edit-costPrice"
+                  name="costPrice"
+                  type="number"
+                  min={0}
+                  defaultValue={productToEdit.costPrice ?? ''}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-minStock">Batas Min.</Label>
+                <Input
+                  id="edit-minStock"
+                  name="minStockLevel"
+                  type="number"
+                  min={1}
+                  defaultValue={productToEdit.minStockLevel || 10}
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-3 border-t border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProductToEdit(null)}
+                disabled={editLoading}
+                className="flex-1"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={editLoading}
+                className="flex-2 font-bold"
+              >
+                Simpan Perubahan
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Delete Confirmation Modal */}

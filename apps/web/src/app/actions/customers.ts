@@ -7,7 +7,7 @@ import { getToken } from './auth';
 export async function createCustomerAction(formData: FormData) {
   try {
     const token = await getToken();
-    if (!token) throw new Error('Unauthorized');
+    if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
 
     const dto = {
       name: formData.get('name') as string,
@@ -23,12 +23,42 @@ export async function createCustomerAction(formData: FormData) {
     });
 
     revalidatePath('/customers');
-    revalidatePath('/dashboard'); // Update stats
+    revalidatePath('/sales');
+    revalidatePath('/dashboard');
     return { success: true };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Create customer failed',
+      error: error instanceof Error ? error.message : 'Gagal menambahkan pelanggan',
+    };
+  }
+}
+
+export async function updateCustomerAction(id: string, formData: FormData) {
+  try {
+    const token = await getToken();
+    if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
+
+    const dto = {
+      name: (formData.get('name') as string) || undefined,
+      email: (formData.get('email') as string) ?? '',
+      phone: (formData.get('phone') as string) ?? '',
+      address: (formData.get('address') as string) ?? '',
+    };
+
+    await fetchApi(`/customers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+      token,
+    });
+
+    revalidatePath('/customers');
+    revalidatePath('/sales');
+    return { success: true };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Gagal memperbarui data pelanggan',
     };
   }
 }
@@ -36,7 +66,7 @@ export async function createCustomerAction(formData: FormData) {
 export async function deleteCustomerAction(id: string) {
   try {
     const token = await getToken();
-    if (!token) throw new Error('Unauthorized');
+    if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
 
     await fetchApi(`/customers/${id}`, {
       method: 'DELETE',
@@ -49,7 +79,7 @@ export async function deleteCustomerAction(id: string) {
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Delete customer failed',
+      error: error instanceof Error ? error.message : 'Gagal menghapus pelanggan',
     };
   }
 }

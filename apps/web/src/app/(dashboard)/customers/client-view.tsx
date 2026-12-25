@@ -5,6 +5,7 @@ import {
   Search,
   Plus,
   Trash2,
+  Pencil,
   MessageCircle,
   Users,
   Crown,
@@ -20,7 +21,11 @@ import { Label } from '../../../components/ui/Label';
 import { Badge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/ui/Modal';
 import { EmptyState } from '../../../components/ui/EmptyState';
-import { createCustomerAction, deleteCustomerAction } from '../../actions/customers';
+import {
+  createCustomerAction,
+  updateCustomerAction,
+  deleteCustomerAction,
+} from '../../actions/customers';
 import {
   formatCurrency,
   formatDateIndonesian,
@@ -39,7 +44,9 @@ export default function CustomersClientView({
   const [searchQuery, setSearchQuery] = React.useState('');
   const [tierFilter, setTierFilter] = React.useState<'ALL' | 'VIP' | 'LOYAL' | 'REGULAR'>('ALL');
 
-  // Customer deletion state
+  // Customer edit & deletion state
+  const [customerToEdit, setCustomerToEdit] = React.useState<Customer | null>(null);
+  const [editLoading, setEditLoading] = React.useState(false);
   const [customerToDelete, setCustomerToDelete] = React.useState<Customer | null>(null);
   const [deleteLoading, setDeleteLoading] = React.useState(false);
 
@@ -65,7 +72,7 @@ export default function CustomersClientView({
         icon: Crown,
       };
     }
-    if (totalSpent >= 150000) {
+    if (totalSpent >= 200000) {
       return {
         label: 'Loyal',
         variant: 'loyal' as const,
@@ -102,6 +109,25 @@ export default function CustomersClientView({
     setLoading(false);
   }
 
+  async function handleEditCustomer(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!customerToEdit) return;
+    setEditLoading(true);
+    const formData = new FormData(e.currentTarget);
+    const rawPhone = (formData.get('phone') as string) || '';
+    if (rawPhone) {
+      formData.set('phone', formatPhoneNumberIndonesian(rawPhone));
+    }
+    const res = await updateCustomerAction(customerToEdit.id, formData);
+    if (res.success) {
+      toast.success(`Data pelanggan "${customerToEdit.name}" berhasil diperbarui.`);
+      setCustomerToEdit(null);
+    } else {
+      toast.error(res.error || 'Gagal memperbarui pelanggan');
+    }
+    setEditLoading(false);
+  }
+
   async function handleConfirmDelete() {
     if (!customerToDelete) return;
     setDeleteLoading(true);
@@ -127,8 +153,8 @@ export default function CustomersClientView({
       const spent = Number(c.totalSpent || 0);
       let matchTier = true;
       if (tierFilter === 'VIP') matchTier = spent >= 500000;
-      else if (tierFilter === 'LOYAL') matchTier = spent >= 150000 && spent < 500000;
-      else if (tierFilter === 'REGULAR') matchTier = spent < 150000;
+      else if (tierFilter === 'LOYAL') matchTier = spent >= 200000 && spent < 500000;
+      else if (tierFilter === 'REGULAR') matchTier = spent < 200000;
 
       return matchSearch && matchTier;
     });
@@ -233,7 +259,7 @@ export default function CustomersClientView({
               [
                 { id: 'ALL', label: 'Semua Tier' },
                 { id: 'VIP', label: 'VIP (≥500k)' },
-                { id: 'LOYAL', label: 'Loyal (≥150k)' },
+                { id: 'LOYAL', label: 'Loyal (≥200k)' },
                 { id: 'REGULAR', label: 'Reguler' },
               ] as const
             ).map((t) => (
@@ -278,10 +304,13 @@ export default function CustomersClientView({
                       description="Belum ada data pelanggan yang sesuai dengan pencarian atau filter tier."
                       actionLabel={customers.length === 0 ? 'Tambah Pelanggan Baru' : 'Reset Filter'}
                       onAction={() => {
-                        setTierFilter('ALL');
-                        setSearchQuery('');
+                        if (customers.length === 0) {
+                          setShowAddModal(true);
+                        } else {
+                          setTierFilter('ALL');
+                          setSearchQuery('');
+                        }
                       }}
-                      actionHref={customers.length === 0 ? undefined : undefined}
                     />
                   </td>
                 </tr>
@@ -304,7 +333,7 @@ export default function CustomersClientView({
                           </div>
                           <div>
                             <p className="font-bold text-white text-xs sm:text-sm">{c.name}</p>
-                            <p className="text-[10px] text-slate-500 font-mono">
+                            <p className="text-[10px] text-slate-400 font-mono">
                               ID: {c.id.slice(0, 8)}
                             </p>
                           </div>
@@ -326,7 +355,7 @@ export default function CustomersClientView({
                             </a>
                           </div>
                         ) : (
-                          <span className="text-slate-500 italic text-[11px]">-</span>
+                          <span className="text-slate-400 italic text-[11px]">-</span>
                         )}
                       </td>
 
@@ -342,19 +371,31 @@ export default function CustomersClientView({
                         {c.lastPurchaseAt ? (
                           formatDateIndonesian(c.lastPurchaseAt)
                         ) : (
-                          <span className="text-slate-500 italic">Belum Ada</span>
+                          <span className="text-slate-400 italic">Belum Ada</span>
                         )}
                       </td>
 
                       <td className="px-5 py-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setCustomerToDelete(c)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                          title="Hapus Pelanggan"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setCustomerToEdit(c)}
+                            className="p-2 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                            aria-label="Edit Pelanggan"
+                            title="Edit Pelanggan"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCustomerToDelete(c)}
+                            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            aria-label="Hapus Pelanggan"
+                            title="Hapus Pelanggan"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -424,6 +465,81 @@ export default function CustomersClientView({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Edit Customer Modal */}
+      <Modal
+        isOpen={Boolean(customerToEdit)}
+        onClose={() => setCustomerToEdit(null)}
+        title="Edit Data Pelanggan"
+        description="Perbarui nama, nomor WhatsApp, email, atau alamat pelanggan."
+        maxWidth="md"
+      >
+        {customerToEdit && (
+          <form onSubmit={handleEditCustomer} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-cust-name" required>
+                Nama Lengkap Pelanggan
+              </Label>
+              <Input
+                id="edit-cust-name"
+                name="name"
+                defaultValue={customerToEdit.name}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-cust-phone">Nomor WhatsApp</Label>
+                <Input
+                  id="edit-cust-phone"
+                  name="phone"
+                  defaultValue={customerToEdit.phone || ''}
+                  placeholder="08123456789"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-cust-email">Email</Label>
+                <Input
+                  id="edit-cust-email"
+                  name="email"
+                  type="email"
+                  defaultValue={customerToEdit.email || ''}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-cust-address">Alamat / Keterangan</Label>
+              <Input
+                id="edit-cust-address"
+                name="address"
+                defaultValue={customerToEdit.address || ''}
+              />
+            </div>
+
+            <div className="flex gap-2 pt-3 border-t border-slate-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCustomerToEdit(null)}
+                disabled={editLoading}
+                className="flex-1"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={editLoading}
+                className="flex-2 font-bold"
+              >
+                Simpan Perubahan
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Delete Confirmation Modal */}

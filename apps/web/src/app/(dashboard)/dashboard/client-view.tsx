@@ -3,12 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '../../../components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import {
   TrendingUp,
@@ -19,39 +14,18 @@ import {
   ShieldAlert,
   Zap,
   Target,
-  Sparkles,
   ShoppingBag,
   Clock,
   ArrowRight,
   MessageCircle,
 } from 'lucide-react';
-
-import { DashboardChartsResponse, DailyRevenuePoint } from '@ai-coo/shared-types';
+import {
+  DashboardChartsResponse,
+  DailyRevenuePoint,
+  DashboardStatsResponse,
+  InsightPayload,
+} from '@ai-coo/shared-types';
 import { formatCurrency } from '../../../lib/utils';
-
-export interface DashboardStats {
-  totalRevenue: number;
-  activeCustomersCount?: number;
-  activeCustomers?: number;
-  lowStockAlertsCount?: number;
-  lowStockAlerts?: number;
-  todaySalesCount?: number;
-}
-
-export interface ActionItem {
-  target_type: 'CUSTOMER' | 'PRODUCT' | 'INVENTORY' | string;
-  target_name?: string;
-  action: string;
-  reason: string;
-}
-
-export interface InsightData {
-  summary: string;
-  risks: string[];
-  opportunities: string[];
-  action_items?: ActionItem[];
-  isStale?: boolean;
-}
 
 export type ChartPointWithCoords = DailyRevenuePoint & {
   x: number;
@@ -59,27 +33,37 @@ export type ChartPointWithCoords = DailyRevenuePoint & {
 };
 
 interface ClientViewProps {
-  stats: DashboardStats;
-  charts?: DashboardChartsResponse | null;
-  insight?: InsightData | null;
+  stats: DashboardStatsResponse;
+  charts7?: DashboardChartsResponse | null;
+  charts14?: DashboardChartsResponse | null;
+  insight?: InsightPayload | null;
 }
 
-export default function DashboardClientView({ stats, charts, insight }: ClientViewProps) {
+export default function DashboardClientView({
+  stats,
+  charts7,
+  charts14,
+  insight,
+}: ClientViewProps) {
   const [hoveredPoint, setHoveredPoint] = React.useState<ChartPointWithCoords | null>(null);
   const [chartRange, setChartRange] = React.useState<'7' | '14'>('7');
 
-  const lowStockCount = stats.lowStockAlertsCount ?? stats.lowStockAlerts ?? 0;
-  const activeCustomers = stats.activeCustomersCount ?? stats.activeCustomers ?? 0;
+  const lowStockCount = stats.lowStockAlertsCount ?? 0;
+  const activeCustomers = stats.activeCustomersCount ?? 0;
   const todaySales = stats.todaySalesCount ?? 0;
+  const activeCharts = chartRange === '14' && charts14 ? charts14 : charts7;
 
   const statCards = [
     {
       name: 'Total Omset Bisnis',
       value: formatCurrency(stats.totalRevenue),
-      change: charts?.revenueChangePct
-        ? `${charts.revenueChangePct >= 0 ? '+' : ''}${charts.revenueChangePct}%`
-        : '+0%',
-      subtext: 'vs 7 hari lalu',
+      change: activeCharts?.revenueChangePct
+        ? `${activeCharts.revenueChangePct >= 0 ? '+' : ''}${activeCharts.revenueChangePct}%`
+        : '0%',
+      subtext:
+        stats.unpaidKasbonTotal && stats.unpaidKasbonTotal > 0
+          ? `Kasbon aktif: ${formatCurrency(stats.unpaidKasbonTotal)}`
+          : `vs ${chartRange} hari lalu`,
       icon: TrendingUp,
       color: 'text-amber-400',
       bgGlow: 'from-amber-500/15',
@@ -88,8 +72,11 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
     {
       name: 'Transaksi Hari Ini',
       value: `${todaySales} Struk`,
-      change: 'Hari Ini',
-      subtext: 'tercatat di kasir',
+      change: 'Hari Ini (WIB)',
+      subtext:
+        stats.grossProfit !== undefined
+          ? `Est. Laba Kotor: ${formatCurrency(stats.grossProfit)}`
+          : 'tercatat di kasir',
       icon: ShoppingBag,
       color: 'text-emerald-400',
       bgGlow: 'from-emerald-500/15',
@@ -106,84 +93,43 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
       borderColor: 'group-hover:border-blue-500/40',
     },
     {
-      name: 'Peringatan Stok Kritis',
+      name: 'Peringatan Stok Menipis',
       value: `${lowStockCount} SKU`,
-      change: lowStockCount > 0 ? 'Kritis (≤5)' : 'Aman',
-      subtext: 'segera restock',
+      change: lowStockCount > 0 ? 'Perlu Restock' : 'Aman',
+      subtext: 'di bawah ambang min.',
       icon: AlertCircle,
       alert: lowStockCount > 0,
       color: lowStockCount > 0 ? 'text-red-400' : 'text-slate-400',
       bgGlow: lowStockCount > 0 ? 'from-red-500/15' : 'from-slate-500/15',
-      borderColor: lowStockCount > 0 ? 'group-hover:border-red-500/40' : 'group-hover:border-slate-700',
+      borderColor:
+        lowStockCount > 0 ? 'group-hover:border-red-500/40' : 'group-hover:border-slate-700',
     },
   ];
 
-  const activeInsight: InsightData = insight || {
+  const activeInsight: InsightPayload = insight || {
     summary:
-      'Selamat datang di AI COO! Sistem sedang menganalisis ritme penjualan harian dan perputaran inventaris toko Anda untuk menyajikan rekomendasi taktis terbaik.',
-    risks: [
-      'Pantau stok barang berputar cepat agar tidak kehilangan potensi omset saat jam ramai.',
-      'Sapa kembali pelanggan yang belum berbelanja dalam 14 hari terakhir.',
-    ],
-    opportunities: [
-      'Tingkatkan Average Order Value dengan bundling menu favorit di kasir.',
-      'Optimalkan promosi pagi hari pada jam 07:00 - 10:00 WIB.',
-    ],
-    action_items: [
-      {
-        target_type: 'PRODUCT',
-        target_name: 'Stok Terlaris',
-        action: 'Cek stok barang di menu inventaris',
-        reason: 'Mencegah kehabisan stok pada jam sibuk.',
-      },
-      {
-        target_type: 'CUSTOMER',
-        target_name: 'Pelanggan Setia',
-        action: 'Kirim pesan sapaan hangat via WhatsApp',
-        reason: 'Membangun loyalitas dan frekuensi belanja ulang.',
-      },
-    ],
+      'Belum ada briefing AI yang tersimpan. Catat transaksi kasir dan tekan Generate Insight Baru di menu Arsip AI.',
+    risks: ['Belum ada data operasional yang cukup untuk evaluasi risiko.'],
+    opportunities: ['Tambahkan produk beserta harga modal (HPP) untuk analisis margin otomatis.'],
+    actionItems: [],
     isStale: false,
   };
 
-  // Chart data calculations - Generate simulated 14-day data if toggle is 14 days and only 7 days exist
+  // Real backend chart points only (zero Math.random fabrication)
   const trendData: DailyRevenuePoint[] = React.useMemo(() => {
-    const rawTrend = charts?.revenueTrend || [];
-    if (chartRange === '7') {
-      return rawTrend.slice(-7);
-    }
-    if (rawTrend.length >= 14) {
-      return rawTrend.slice(-14);
-    }
-    // Prepend interpolated previous days if fewer than 14
-    const simulatedExtra: DailyRevenuePoint[] = [];
-    const countNeeded = 14 - rawTrend.length;
-    for (let i = countNeeded; i >= 1; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - rawTrend.length - i);
-      simulatedExtra.push({
-        date: d.toISOString().slice(0, 10),
-        displayDate: `${d.toLocaleDateString('id-ID', { weekday: 'short' })}, ${d.getDate()}`,
-        revenue: Math.floor(Math.max((stats.totalRevenue / 14) * (0.7 + Math.random() * 0.6), 50000)),
-        salesCount: Math.floor(2 + Math.random() * 8),
-      });
-    }
-    return [...simulatedExtra, ...rawTrend];
-  }, [charts?.revenueTrend, chartRange, stats.totalRevenue]);
-
+    return activeCharts?.revenueTrend || [];
+  }, [activeCharts?.revenueTrend]);
 
   const maxRevenue = Math.max(...trendData.map((d) => d.revenue), 100000);
   const chartHeight = 160;
   const chartWidth = 600;
 
-  // Generate Smooth Curvature Path (Catmull-Rom or Bezier)
   const points: ChartPointWithCoords[] = trendData.map((point, index) => {
     const x = (index / Math.max(trendData.length - 1, 1)) * (chartWidth - 60) + 30;
     const y = chartHeight - (point.revenue / maxRevenue) * (chartHeight - 50) - 25;
     return { x, y, ...point };
   });
 
-  // Calculate smooth SVG curve path using cubic bezier
   const svgCurvePath = React.useMemo(() => {
     if (points.length === 0) return '';
     let d = `M ${points[0].x} ${points[0].y}`;
@@ -203,9 +149,10 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
     return d;
   }, [points]);
 
-  const svgAreaPath = points.length > 0
-    ? `${svgCurvePath} L ${points[points.length - 1].x} ${chartHeight - 15} L ${points[0].x} ${chartHeight - 15} Z`
-    : '';
+  const svgAreaPath =
+    points.length > 0
+      ? `${svgCurvePath} L ${points[points.length - 1].x} ${chartHeight - 15} L ${points[0].x} ${chartHeight - 15} Z`
+      : '';
 
   return (
     <div className="space-y-8 animate-fade-in-up">
@@ -217,8 +164,8 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
               Dasbor Eksekutif Operasional
             </h2>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-0.5 text-xs font-semibold text-emerald-400 border border-emerald-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Live Monitoring
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none" />
+              Data Aktual WIB
             </span>
           </div>
           <p className="text-slate-400 text-xs sm:text-sm mt-1">
@@ -234,7 +181,11 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
             </Button>
           </Link>
           <Link href="/sales">
-            <Button variant="primary" size="sm" className="gap-1.5 text-xs font-bold shadow-lg shadow-amber-500/20">
+            <Button
+              variant="primary"
+              size="sm"
+              className="gap-1.5 text-xs font-bold shadow-lg shadow-amber-500/20"
+            >
               <ShoppingBag className="h-4 w-4" />
               <span>Buka Kasir POS</span>
             </Button>
@@ -243,52 +194,49 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
       </div>
 
       {/* Top Hero Card: AI COO Daily Executive Briefing */}
-      <div className="relative rounded-3xl border border-amber-500/30 bg-linear-to-br from-slate-900/90 via-slate-950 to-slate-950 p-6 sm:p-8 backdrop-blur-2xl shadow-2xl overflow-hidden group">
-        {/* Amber Ambient Glow */}
+      <div className="relative rounded-3xl border border-amber-500/30 bg-linear-to-br from-slate-900/90 via-slate-950 to-slate-950 p-6 sm:p-8 shadow-2xl overflow-hidden group">
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800/80">
           <div className="flex items-center gap-3.5">
             <div className="relative p-3 bg-linear-to-br from-amber-500/25 to-orange-500/15 rounded-2xl border border-amber-500/30 text-amber-400 shadow-lg shadow-amber-500/10 shrink-0">
               <Brain className="h-7 w-7" />
-              <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400" />
-              </span>
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-lg sm:text-xl font-extrabold text-white">
                   Briefing Eksekutif Harian AI COO
                 </h3>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
-                  <Sparkles className="h-3 w-3" />
-                  Bahasa Indonesia
-                </span>
+                {activeInsight.isStale && (
+                  <span className="inline-flex items-center text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
+                    Mode Fallback
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
                 <Clock className="h-3.5 w-3.5 text-amber-400" />
-                <span>Analisis Pagi Pukul 06:00 WIB</span>
+                <span>Jadwal Otomatis Pukul 06:00 WIB (Cache-First)</span>
               </p>
             </div>
           </div>
 
           <Link href="/insights">
-            <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-slate-300 hover:text-amber-400">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 text-xs text-slate-300 hover:text-amber-400"
+            >
               <span>Buka Semua Rekomendasi</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
         </div>
 
-        {/* 2-3 sentence executive operational summary */}
         <p className="mt-5 text-slate-200 text-sm sm:text-base leading-relaxed font-medium">
           {activeInsight.summary}
         </p>
 
-        {/* 2-Column Breakdown: Potensi Risiko & Peluang Cuan */}
         <div className="grid gap-6 mt-6 md:grid-cols-2">
-          {/* Risks */}
           <div className="bg-red-500/5 rounded-2xl border border-red-500/20 p-5 space-y-3">
             <h4 className="text-xs sm:text-sm font-bold text-red-400 flex items-center gap-2">
               <ShieldAlert className="h-4.5 w-4.5 shrink-0" />
@@ -304,7 +252,6 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
             </ul>
           </div>
 
-          {/* Opportunities */}
           <div className="bg-emerald-500/5 rounded-2xl border border-emerald-500/20 p-5 space-y-3">
             <h4 className="text-xs sm:text-sm font-bold text-emerald-400 flex items-center gap-2">
               <Zap className="h-4.5 w-4.5 shrink-0" />
@@ -321,17 +268,17 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
           </div>
         </div>
 
-        {/* 1-Click Tactical Action Cards */}
-        {activeInsight.action_items && activeInsight.action_items.length > 0 && (
+        {activeInsight.actionItems && activeInsight.actionItems.length > 0 && (
           <div className="mt-6 pt-5 border-t border-slate-800/80">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2 mb-3.5">
               <Target className="h-4 w-4 text-amber-400" />
-              <span>Rencana Aksi 1-Klik Hari Ini</span>
+              <span>Rencana Aksi Hari Ini</span>
             </h4>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {activeInsight.action_items.map((item, index) => {
-                const isCustomer = item.target_type === 'CUSTOMER';
-                const isProduct = item.target_type === 'PRODUCT' || item.target_type === 'INVENTORY';
+              {activeInsight.actionItems.map((item, index) => {
+                const isCustomer = item.targetType === 'CUSTOMER';
+                const isProduct =
+                  item.targetType === 'PRODUCT' || item.targetType === 'INVENTORY';
 
                 return (
                   <div
@@ -341,7 +288,7 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <span
-                          className={`text-[9px] font-bold px-2 py-0.5 rounded-md border uppercase ${
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md border uppercase ${
                             isCustomer
                               ? 'bg-purple-500/10 border-purple-500/20 text-purple-400'
                               : isProduct
@@ -349,14 +296,16 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                                 : 'bg-slate-800 text-slate-300 border-slate-700'
                           }`}
                         >
-                          {item.target_type}
+                          {item.targetType}
                         </span>
-                        <span className="text-[11px] font-bold text-slate-300 truncate max-w-[120px]">
-                          {item.target_name}
+                        <span className="text-[11px] font-bold text-slate-300 truncate max-w-[140px]">
+                          {item.targetName}
                         </span>
                       </div>
                       <p className="text-xs font-bold text-white leading-snug">{item.action}</p>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-normal">{item.reason}</p>
+                      <p className="text-[11px] text-slate-400 mt-1 leading-normal">
+                        {item.reason}
+                      </p>
                     </div>
 
                     <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-end">
@@ -399,12 +348,12 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
         {statCards.map((stat, i) => (
           <motion.div
             key={stat.name}
-            initial={{ opacity: 0, y: 15 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05, duration: 0.3 }}
+            transition={{ delay: i * 0.04, duration: 0.25 }}
           >
             <Card
-              className={`relative overflow-hidden group transition-all duration-300 bg-slate-900/40 backdrop-blur-md border-slate-800/80 ${stat.borderColor}`}
+              className={`relative overflow-hidden group transition-all duration-300 bg-slate-900/60 border-slate-800/80 ${stat.borderColor}`}
             >
               <div
                 className={`absolute inset-0 bg-linear-to-br ${stat.bgGlow} to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300`}
@@ -418,14 +367,14 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                <div className="text-2xl sm:text-3xl font-black text-white tracking-tight tabular-nums">
                   {stat.value}
                 </div>
                 <div className="flex items-center gap-2 mt-2">
                   <span
                     className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
                       stat.alert
-                        ? 'bg-red-500/20 text-red-400 border border-red-500/30 animate-pulse'
+                        ? 'bg-red-500/20 text-red-400 border border-red-500/30'
                         : stat.change.startsWith('+')
                           ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                           : 'bg-slate-800 text-slate-300 border border-slate-700'
@@ -433,7 +382,7 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                   >
                     {stat.change}
                   </span>
-                  <span className="text-[11px] text-slate-400">{stat.subtext}</span>
+                  <span className="text-[11px] text-slate-400 truncate">{stat.subtext}</span>
                 </div>
               </CardContent>
             </Card>
@@ -443,8 +392,7 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
 
       {/* Revenue Trend Chart & Operational Rhythm Panel */}
       <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
-        {/* Custom SVG Area Chart with Smooth Curves & Range Toggle */}
-        <div className="lg:col-span-2 rounded-3xl border border-slate-800/80 bg-slate-900/50 p-6 backdrop-blur-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-2 rounded-3xl border border-slate-800/80 bg-slate-900/60 p-6 relative overflow-hidden flex flex-col justify-between">
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
@@ -453,20 +401,22 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                     Grafik Tren Penjualan Toko
                   </h3>
                   <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                    Kurva Real-time
+                    Data Aktual
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Sentuh titik grafik untuk melihat rincian omset dan jumlah pesanan per hari.
+                  Arahkan kursor ke titik grafik untuk melihat rincian omset dan jumlah transaksi per hari (WIB).
                 </p>
               </div>
 
-              {/* 7-day vs 14-day view toggle */}
               <div className="flex items-center rounded-xl bg-slate-950/80 border border-slate-800 p-1">
                 <button
                   type="button"
-                  onClick={() => setChartRange('7')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  onClick={() => {
+                    setChartRange('7');
+                    setHoveredPoint(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     chartRange === '7'
                       ? 'bg-amber-500 text-slate-950 shadow'
                       : 'text-slate-400 hover:text-white'
@@ -476,8 +426,11 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChartRange('14')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  onClick={() => {
+                    setChartRange('14');
+                    setHoveredPoint(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     chartRange === '14'
                       ? 'bg-amber-500 text-slate-950 shadow'
                       : 'text-slate-400 hover:text-white'
@@ -488,119 +441,124 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
               </div>
             </div>
 
-            {/* SVG Chart Area */}
-            <div className="relative w-full overflow-hidden">
-              <svg
-                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                className="w-full h-48 overflow-visible"
-              >
-                <defs>
-                  <linearGradient id="smoothAmberGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.35" />
-                    <stop offset="60%" stopColor="#f59e0b" stopOpacity="0.08" />
-                    <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
+            {trendData.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-2xl">
+                Data grafik belum tersedia. Catat transaksi di Kasir POS untuk mulai melihat tren harian.
+              </div>
+            ) : (
+              <div className="relative w-full overflow-hidden">
+                <svg
+                  viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                  className="w-full h-48 overflow-visible"
+                >
+                  <defs>
+                    <linearGradient id="smoothAmberGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.35" />
+                      <stop offset="60%" stopColor="#f59e0b" stopOpacity="0.08" />
+                      <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.0" />
+                    </linearGradient>
+                  </defs>
 
-                {/* Horizontal Grid lines */}
-                <line
-                  x1="20"
-                  y1={chartHeight - 15}
-                  x2={chartWidth - 20}
-                  y2={chartHeight - 15}
-                  stroke="#1e293b"
-                  strokeWidth="1"
-                />
-                <line
-                  x1="20"
-                  y1={chartHeight / 2}
-                  x2={chartWidth - 20}
-                  y2={chartHeight / 2}
-                  stroke="#1e293b"
-                  strokeWidth="1"
-                  strokeDasharray="4 4"
-                />
-
-                {/* Area Gradient Fill */}
-                {svgAreaPath && <path d={svgAreaPath} fill="url(#smoothAmberGradient)" />}
-
-                {/* Smooth Curve Stroke */}
-                {svgCurvePath && (
-                  <path
-                    d={svgCurvePath}
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <line
+                    x1="20"
+                    y1={chartHeight - 15}
+                    x2={chartWidth - 20}
+                    y2={chartHeight - 15}
+                    stroke="#1e293b"
+                    strokeWidth="1"
                   />
+                  <line
+                    x1="20"
+                    y1={chartHeight / 2}
+                    x2={chartWidth - 20}
+                    y2={chartHeight / 2}
+                    stroke="#1e293b"
+                    strokeWidth="1"
+                    strokeDasharray="4 4"
+                  />
+
+                  {svgAreaPath && <path d={svgAreaPath} fill="url(#smoothAmberGradient)" />}
+
+                  {svgCurvePath && (
+                    <path
+                      d={svgCurvePath}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+
+                  {points.map((p, i) => {
+                    const isHovered = hoveredPoint?.date === p.date;
+                    return (
+                      <g key={p.date} className="cursor-pointer">
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={isHovered ? 7 : 4}
+                          fill={isHovered ? '#fbbf24' : '#d97706'}
+                          stroke="#020617"
+                          strokeWidth="2"
+                          onMouseEnter={() => setHoveredPoint(p)}
+                          onClick={() => setHoveredPoint(p)}
+                          className="transition-all duration-150"
+                        />
+                        {(chartRange === '7' || i % 2 === 0) && (
+                          <text
+                            x={p.x}
+                            y={chartHeight + 4}
+                            textAnchor="middle"
+                            fill="#94a3b8"
+                            fontSize="9"
+                            fontWeight="600"
+                            className="select-none"
+                          >
+                            {p.displayDate.split(',')[0]}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {hoveredPoint && (
+                  <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-amber-500/50 px-4 py-2 rounded-xl shadow-2xl text-center pointer-events-none z-20">
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                      {hoveredPoint.displayDate}
+                    </p>
+                    <p className="text-sm font-black text-amber-400 mt-0.5 tabular-nums">
+                      {formatCurrency(hoveredPoint.revenue)}
+                    </p>
+                    <p className="text-[10px] text-emerald-400 font-semibold">
+                      {hoveredPoint.salesCount} transaksi selesai
+                    </p>
+                  </div>
                 )}
-
-                {/* Interactive Node Circles */}
-                {points.map((p, i) => {
-                  const isHovered = hoveredPoint?.date === p.date;
-                  return (
-                    <g key={i} className="cursor-pointer">
-                      <circle
-                        cx={p.x}
-                        cy={p.y}
-                        r={isHovered ? 7 : 4}
-                        fill={isHovered ? '#fbbf24' : '#d97706'}
-                        stroke="#020617"
-                        strokeWidth="2"
-                        onMouseEnter={() => setHoveredPoint(p)}
-                        className="transition-all duration-150"
-                      />
-                      {/* Day text label */}
-                      <text
-                        x={p.x}
-                        y={chartHeight + 4}
-                        textAnchor="middle"
-                        fill="#64748b"
-                        fontSize="9"
-                        fontWeight="600"
-                        className="select-none"
-                      >
-                        {p.displayDate.split(',')[0]}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-
-              {/* Floating Tooltip Banner on Hover */}
-              {hoveredPoint && (
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-amber-500/50 px-4 py-2 rounded-xl shadow-2xl text-center pointer-events-none z-20 backdrop-blur-md animate-fade-in-up">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                    {hoveredPoint.displayDate}
-                  </p>
-                  <p className="text-sm font-black text-amber-400 mt-0.5">
-                    {formatCurrency(hoveredPoint.revenue)}
-                  </p>
-                  <p className="text-[10px] text-emerald-400 font-semibold">
-                    {hoveredPoint.salesCount} transaksi selesai
-                  </p>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400 mt-4">
             <span>
-              Total omset periode terpilih:{' '}
-              <strong className="text-white">
+              Total omset {chartRange} hari terakhir:{' '}
+              <strong className="text-white tabular-nums">
                 {formatCurrency(trendData.reduce((sum, d) => sum + d.revenue, 0))}
               </strong>
             </span>
-            <Link href="/sales/history" className="text-amber-400 hover:underline font-semibold flex items-center gap-1">
+            <Link
+              href="/sales/history"
+              className="text-amber-400 hover:underline font-semibold flex items-center gap-1"
+            >
               <span>Buka Audit Lengkap</span>
               <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
         </div>
 
-        {/* Operational Rhythm & Quick Diagnostics */}
-        <div className="rounded-3xl border border-slate-800/80 bg-slate-900/50 p-6 backdrop-blur-xl flex flex-col justify-between">
+        {/* Operational Rhythm */}
+        <div className="rounded-3xl border border-slate-800/80 bg-slate-900/60 p-6 flex flex-col justify-between">
           <div>
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <Clock className="h-4 w-4 text-amber-400" />
@@ -617,27 +575,27 @@ export default function DashboardClientView({ stats, charts, insight }: ClientVi
                   <span className="text-emerald-400 font-bold">06:00 WIB</span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                  Analisis data malam hari disajikan sebelum toko dibuka agar Anda tahu prioritas restock hari ini.
+                  Worker harian menyusun briefing otomatis sebelum toko buka tanpa membebani kecepatan dasbor.
                 </p>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-200">Deteksi Stok Kritis</span>
-                  <span className="text-amber-400 font-bold">Ambang ≤5</span>
+                  <span className="text-amber-400 font-bold">Ambang &le;5</span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                  Peringatan merah otomatis aktif saat sisa barang menipis agar tidak telat restock.
+                  Pengurangan stok atomik mencegah stok minus dan memberi tanda merah saat stok menipis.
                 </p>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-200">Retensi Pelanggan (CRM)</span>
-                  <span className="text-blue-400 font-bold">&gt;30 Hari</span>
+                  <span className="text-blue-400 font-bold">&gt;14 Hari</span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                  Mendeteksi pelanggan yang lama tidak kembali dan menyediakan template pesan WhatsApp.
+                  Mendeteksi pelanggan yang lama tidak kembali dan menyediakan tautan sapaan WhatsApp.
                 </p>
               </div>
             </div>

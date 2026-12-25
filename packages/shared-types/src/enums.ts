@@ -1,7 +1,3 @@
-/**
- * Business type enum matching Prisma schema.
- * Represents the type of Indonesian UMKM business.
- */
 export enum BusinessType {
   WARKOP = 'WARKOP',
   TOKO_BANGUNAN = 'TOKO_BANGUNAN',
@@ -12,20 +8,11 @@ export enum BusinessType {
   OTHER = 'OTHER',
 }
 
-/**
- * User role enum for RBAC.
- * Owner: full access.
- * Staff: no AI Insights, no financial data.
- */
 export enum Role {
   OWNER = 'OWNER',
   STAFF = 'STAFF',
 }
 
-/**
- * AI Insight type enum.
- * Each insight type corresponds to a section of the daily brief.
- */
 export enum InsightType {
   SALES = 'SALES',
   INVENTORY = 'INVENTORY',
@@ -33,9 +20,6 @@ export enum InsightType {
   DAILY_BRIEF = 'DAILY_BRIEF',
 }
 
-/**
- * Payment method for transactions.
- */
 export enum PaymentMethod {
   CASH = 'CASH',
   QRIS = 'QRIS',
@@ -43,3 +27,18 @@ export enum PaymentMethod {
   KASBON = 'KASBON',
 }
 
+export enum SaleStatus {
+  COMPLETED = 'COMPLETED',
+  VOIDED = 'VOIDED',
+}
+
+export enum PaymentStatus {
+  PAID = 'PAID',
+  UNPAID = 'UNPAID',
+  PARTIAL = 'PARTIAL',
+}
+
+export enum ShiftStatus {
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+}

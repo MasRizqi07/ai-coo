@@ -33,6 +33,9 @@ export class CreateProductUseCase {
       category: command.dto.category,
       minStockLevel: command.dto.minStockLevel,
       price: Money.create(command.dto.price),
+      costPrice: command.dto.costPrice !== undefined ? Money.create(command.dto.costPrice) : null,
+      costPrice:
+        command.dto.costPrice !== undefined ? Money.create(command.dto.costPrice) : null,
       stockQuantity: command.dto.stockQuantity,
     });
 

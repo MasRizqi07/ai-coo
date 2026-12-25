@@ -1,15 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Logger } from '@ai-coo/logger';
 import { OpenAI } from 'openai';
 import { IAIProvider } from '../../domain/services/ai-provider.interface';
 
 @Injectable()
 export class OpenAiProvider implements IAIProvider {
   private readonly openai: OpenAI;
+  private readonly logger = new Logger({ service: 'OpenAiProvider' });
 
   constructor(private readonly configService: ConfigService) {
     const apiKey = this.configService.get<string>('OPENAI_API_KEY') || 'sk-fake-key-for-tests';
-    this.openai = new OpenAI({ apiKey });
+    this.openai = new OpenAI({ apiKey, timeout: 15000 });
   }
 
   async generateInsight(prompt: string, schema?: Record<string, unknown>): Promise<string> {
@@ -38,6 +40,14 @@ export class OpenAiProvider implements IAIProvider {
         : { type: 'json_object' },
     });
 
-    return response.choices[0].message.content || '';
+    if (response.usage) {
+      this.logger.info('OpenAI insight completion usage', {
+        model: response.model,
+        promptTokens: response.usage.prompt_tokens,
+        completionTokens: response.usage.completion_tokens,
+      });
+    }
+
+    return response.choices[0]?.message?.content || '';
   }
 }

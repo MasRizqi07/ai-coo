@@ -15,8 +15,8 @@ import {
   Eye,
   AlertTriangle,
   FileSpreadsheet,
+  CheckCircle2,
 } from 'lucide-react';
-
 import { Card } from '../../../../components/ui/Card';
 import { Button } from '../../../../components/ui/Button';
 import { Input } from '../../../../components/ui/Input';
@@ -24,8 +24,9 @@ import { Badge } from '../../../../components/ui/Badge';
 import { Modal } from '../../../../components/ui/Modal';
 import { EmptyState } from '../../../../components/ui/EmptyState';
 import { formatCurrency, formatDateTimeIndonesian } from '../../../../lib/utils';
+import { settleKasbonAction, voidSaleAction } from '../../../actions/sales';
 import { toast } from 'sonner';
-import { Sale, PaymentMethod } from '@ai-coo/shared-types';
+import { PaymentMethod, PaymentStatus, Sale, SaleStatus } from '@ai-coo/shared-types';
 
 type DatePreset = 'TODAY' | 'YESTERDAY' | '7DAYS' | 'MONTH' | 'ALL';
 
@@ -39,14 +40,19 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
   const [datePreset, setDatePreset] = React.useState<DatePreset>('ALL');
   const [selectedMethod, setSelectedMethod] = React.useState<string>('ALL');
 
-  // Selected sale for slide-over drawer
   const [activeSale, setActiveSale] = React.useState<Sale | null>(null);
 
-  // Void confirmation dialog
+  // Real Void confirmation dialog
   const [saleToVoid, setSaleToVoid] = React.useState<Sale | null>(null);
+  const [voidReason, setVoidReason] = React.useState('');
   const [voiding, setVoiding] = React.useState(false);
 
-  // Filter logic
+  // Real Kasbon settlement modal
+  const [kasbonSale, setKasbonSale] = React.useState<Sale | null>(null);
+  const [settleAmount, setSettleAmount] = React.useState('');
+  const [settleMethod, setSettleMethod] = React.useState<PaymentMethod>(PaymentMethod.CASH);
+  const [settling, setSettling] = React.useState(false);
+
   const filteredSales = React.useMemo(() => {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -57,16 +63,15 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
     return sales.filter((s) => {
       const saleDate = new Date(s.date);
 
-      // Date range filter
       if (datePreset === 'TODAY' && saleDate < todayStart) return false;
-      if (datePreset === 'YESTERDAY' && (saleDate < yesterdayStart || saleDate >= todayStart)) return false;
+      if (datePreset === 'YESTERDAY' && (saleDate < yesterdayStart || saleDate >= todayStart)) {
+        return false;
+      }
       if (datePreset === '7DAYS' && saleDate < sevenDaysStart) return false;
       if (datePreset === 'MONTH' && saleDate < monthStart) return false;
 
-      // Payment method filter
       if (selectedMethod !== 'ALL' && s.paymentMethod !== selectedMethod) return false;
 
-      // Search query
       const q = searchQuery.toLowerCase();
       const matchCustomer = (s.customer?.name || 'walk-in').toLowerCase().includes(q);
       const matchId = s.id.toLowerCase().includes(q) || `trx-${s.id.slice(0, 8)}`.includes(q);
@@ -75,46 +80,86 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
     });
   }, [sales, datePreset, selectedMethod, searchQuery]);
 
-  // Aggregate stats
-  const totalRevenue = React.useMemo(
-    () => filteredSales.reduce((sum, s) => sum + Number(s.amount || 0), 0),
+  const completedSales = React.useMemo(
+    () => filteredSales.filter((s) => s.status !== SaleStatus.VOIDED),
     [filteredSales],
   );
 
-  const averageBasket = React.useMemo(
-    () => (filteredSales.length > 0 ? totalRevenue / filteredSales.length : 0),
-    [filteredSales, totalRevenue],
+  const totalRevenue = React.useMemo(
+    () => completedSales.reduce((sum, s) => sum + Number(s.amount || 0), 0),
+    [completedSales],
   );
 
-  // Void / Cancel sale handler
-  async function handleConfirmVoid() {
-    if (!saleToVoid) return;
-    setVoiding(true);
-    // Simulating transaction void / cancellation
-    await new Promise((resolve) => setTimeout(resolve, 600));
+  const averageBasket = React.useMemo(
+    () => (completedSales.length > 0 ? totalRevenue / completedSales.length : 0),
+    [completedSales, totalRevenue],
+  );
 
-    setSales((prev) => prev.filter((s) => s.id !== saleToVoid.id));
-    if (activeSale?.id === saleToVoid.id) {
-      setActiveSale(null);
+  async function handleConfirmVoid(e: React.FormEvent) {
+    e.preventDefault();
+    if (!saleToVoid || voidReason.trim().length < 3) return;
+
+    setVoiding(true);
+    const res = await voidSaleAction(saleToVoid.id, voidReason.trim());
+    if (res.success && res.sale) {
+      setSales((prev) => prev.map((s) => (s.id === saleToVoid.id ? res.sale! : s)));
+      if (activeSale?.id === saleToVoid.id) {
+        setActiveSale(res.sale);
+      }
+      setSaleToVoid(null);
+      setVoidReason('');
+      toast.success('Transaksi dibatalkan (Void) dan stok produk telah dikembalikan secara atomik.');
+    } else {
+      toast.error(res.error || 'Gagal membatalkan transaksi');
     }
-    setSaleToVoid(null);
     setVoiding(false);
-    toast.success('Transaksi berhasil dibatalkan (Void) dan jurnal kas telah disesuaikan.');
   }
 
-  // Export to CSV
+  async function handleConfirmSettleKasbon(e: React.FormEvent) {
+    e.preventDefault();
+    if (!kasbonSale) return;
+    const numericAmount = parseFloat(settleAmount);
+    if (!numericAmount || numericAmount <= 0) return;
+
+    setSettling(true);
+    const res = await settleKasbonAction(kasbonSale.id, numericAmount, settleMethod);
+    if (res.success && res.sale) {
+      setSales((prev) => prev.map((s) => (s.id === kasbonSale.id ? res.sale! : s)));
+      if (activeSale?.id === kasbonSale.id) {
+        setActiveSale(res.sale);
+      }
+      setKasbonSale(null);
+      setSettleAmount('');
+      toast.success('Pembayaran pelunasan kasbon berhasil dicatat!');
+    } else {
+      toast.error(res.error || 'Gagal mencatat pelunasan kasbon');
+    }
+    setSettling(false);
+  }
+
   function handleExportCsv() {
     if (filteredSales.length === 0) {
       toast.error('Tidak ada data penjualan untuk diekspor');
       return;
     }
 
-    const headers = ['ID Transaksi', 'Waktu (WIB)', 'Pelanggan', 'Metode Bayar', 'Jumlah Item', 'Total (IDR)'];
+    const headers = [
+      'ID Transaksi',
+      'Waktu (WIB)',
+      'Pelanggan',
+      'Metode Bayar',
+      'Status',
+      'Status Bayar',
+      'Jumlah Item',
+      'Total (IDR)',
+    ];
     const rows = filteredSales.map((s) => [
       `TRX-${s.id.slice(0, 8).toUpperCase()}`,
-      formatDateTimeIndonesian(s.date),
+      `"${formatDateTimeIndonesian(s.date)}"`,
       `"${s.customer?.name || 'Walk-in'}"`,
       s.paymentMethod,
+      s.status || SaleStatus.COMPLETED,
+      s.paymentStatus || PaymentStatus.PAID,
       s.items?.length || 0,
       s.amount,
     ]);
@@ -130,32 +175,32 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success('Data transaksi berhasil diekspor ke CSV!');
+    toast.success('Data transaksi berhasil diekspor ke CSV.');
   }
 
   const getMethodBadge = (method: PaymentMethod | string) => {
     switch (method) {
       case PaymentMethod.CASH:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <Banknote className="h-3 w-3" /> Tunai
           </span>
         );
       case PaymentMethod.QRIS:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
             <QrCode className="h-3 w-3" /> QRIS
           </span>
         );
       case PaymentMethod.TRANSFER:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20">
             <CreditCard className="h-3 w-3" /> Transfer
           </span>
         );
       case PaymentMethod.KASBON:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">
             <Clock className="h-3 w-3" /> Kasbon
           </span>
         );
@@ -166,12 +211,12 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
 
   return (
     <div className="space-y-6 animate-fade-in-up">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
           <Link href="/sales">
             <button
-              className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 transition-colors cursor-pointer"
+              type="button"
+              className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer"
               aria-label="Kembali ke Kasir"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -180,14 +225,14 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                Riwayat & Audit Transaksi
+                Riwayat &amp; Audit Transaksi
               </h2>
               <span className="hidden sm:inline-flex rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300 border border-slate-700">
                 Audit Trail
               </span>
             </div>
             <p className="text-slate-400 text-xs sm:text-sm mt-1">
-              Catatan lengkap transaksi penjualan, rincian barang per struk, dan pembatalan transaksi.
+              Catatan transaksi permanen, pelunasan kasbon, dan pembatalan (void) dengan pengembalian stok otomatis.
             </p>
           </div>
         </div>
@@ -208,24 +253,24 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
 
       {/* Summary KPI Micro Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 bg-slate-900/40">
-          <p className="text-xs font-semibold text-slate-400">Total Transaksi</p>
-          <p className="text-xl sm:text-2xl font-black text-white mt-1">
-            {filteredSales.length}{' '}
+        <Card className="p-4 bg-slate-900/60">
+          <p className="text-xs font-semibold text-slate-400">Transaksi Aktif</p>
+          <p className="text-xl sm:text-2xl font-black text-white mt-1 tabular-nums">
+            {completedSales.length}{' '}
             <span className="text-xs font-normal text-slate-400">struk</span>
           </p>
         </Card>
 
-        <Card className="p-4 bg-slate-900/40">
-          <p className="text-xs font-semibold text-slate-400">Total Omset Terhitung</p>
-          <p className="text-xl sm:text-2xl font-black text-amber-400 mt-1">
+        <Card className="p-4 bg-slate-900/60">
+          <p className="text-xs font-semibold text-slate-400">Total Omset Aktif</p>
+          <p className="text-xl sm:text-2xl font-black text-amber-400 mt-1 tabular-nums">
             {formatCurrency(totalRevenue)}
           </p>
         </Card>
 
-        <Card className="p-4 bg-slate-900/40">
+        <Card className="p-4 bg-slate-900/60">
           <p className="text-xs font-semibold text-slate-400">Rata-rata Keranjang (AOV)</p>
-          <p className="text-xl sm:text-2xl font-black text-emerald-400 mt-1">
+          <p className="text-xl sm:text-2xl font-black text-emerald-400 mt-1 tabular-nums">
             {formatCurrency(averageBasket)}
           </p>
         </Card>
@@ -234,9 +279,8 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
       {/* Filters Bar */}
       <Card className="p-4 bg-slate-900/60 border-slate-800 space-y-3">
         <div className="flex flex-col md:flex-row gap-3">
-          {/* Search input */}
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+            <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
             <Input
               placeholder="Cari ID struk (#TRX-...) atau nama pelanggan..."
               value={searchQuery}
@@ -245,7 +289,6 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
             />
           </div>
 
-          {/* Payment Method Selector */}
           <div className="w-full md:w-56">
             <select
               aria-label="Filter Metode Pembayaran"
@@ -262,9 +305,8 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
           </div>
         </div>
 
-        {/* Date Presets Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pt-1">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
             <Calendar className="h-3 w-3" /> Periode:
           </span>
           {(
@@ -280,10 +322,10 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
               key={preset.id}
               type="button"
               onClick={() => setDatePreset(preset.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 datePreset === preset.id
                   ? 'bg-amber-500 text-slate-950 font-bold'
-                  : 'bg-slate-950/50 text-slate-400 hover:text-white border border-slate-800'
+                  : 'bg-slate-950/50 text-slate-300 hover:text-white border border-slate-800'
               }`}
             >
               {preset.label}
@@ -293,7 +335,7 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
       </Card>
 
       {/* Ledger Table */}
-      <Card className="overflow-hidden rounded-3xl border-slate-800/80 bg-slate-900/40">
+      <Card className="overflow-hidden rounded-3xl border-slate-800/80 bg-slate-900/50">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="text-[11px] font-bold text-slate-400 uppercase tracking-wider bg-slate-950/60 border-b border-slate-800">
@@ -301,8 +343,8 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                 <th className="px-5 py-3.5">Waktu Transaksi</th>
                 <th className="px-5 py-3.5">No. Struk</th>
                 <th className="px-5 py-3.5">Pelanggan</th>
-                <th className="px-5 py-3.5">Metode Bayar</th>
-                <th className="px-5 py-3.5">Jumlah Item</th>
+                <th className="px-5 py-3.5">Metode &amp; Status</th>
+                <th className="px-5 py-3.5">Item</th>
                 <th className="px-5 py-3.5 text-right">Total Tagihan</th>
                 <th className="px-5 py-3.5 text-center">Aksi</th>
               </tr>
@@ -314,7 +356,7 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                     <EmptyState
                       icon={Receipt}
                       title="Tidak Ada Riwayat Transaksi"
-                      description="Tidak ditemukan data transaksi yang sesuai dengan filter atau kata kunci pencarian Anda."
+                      description="Tidak ditemukan data transaksi yang sesuai dengan filter saat ini."
                       actionLabel={sales.length === 0 ? 'Buka Kasir Sekarang' : 'Reset Filter'}
                       onAction={() => {
                         setDatePreset('ALL');
@@ -328,10 +370,22 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
               ) : (
                 filteredSales.map((sale) => {
                   const serialId = `#TRX-${sale.id.slice(0, 8).toUpperCase()}`;
+                  const isVoided = sale.status === SaleStatus.VOIDED;
+                  const isUnpaidKasbon =
+                    !isVoided &&
+                    sale.paymentMethod === PaymentMethod.KASBON &&
+                    sale.paymentStatus !== PaymentStatus.PAID;
+                  const remainingKasbon = Math.max(
+                    Number(sale.amount || 0) - Number(sale.paidAmount || 0),
+                    0,
+                  );
+
                   return (
                     <tr
                       key={sale.id}
-                      className="hover:bg-slate-800/30 transition-colors group cursor-pointer"
+                      className={`hover:bg-slate-800/30 transition-colors cursor-pointer ${
+                        isVoided ? 'opacity-60' : ''
+                      }`}
                       onClick={() => setActiveSale(sale)}
                     >
                       <td className="px-5 py-3.5 text-xs text-slate-300 font-mono whitespace-nowrap">
@@ -342,16 +396,30 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                       </td>
                       <td className="px-5 py-3.5 font-semibold text-white">
                         {sale.customer?.name || (
-                          <span className="text-slate-500 italic text-xs font-normal">
+                          <span className="text-slate-400 italic text-xs font-normal">
                             Pelanggan Umum
                           </span>
                         )}
                       </td>
-                      <td className="px-5 py-3.5">{getMethodBadge(sale.paymentMethod)}</td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {getMethodBadge(sale.paymentMethod)}
+                          {isVoided && <Badge variant="destructive">VOID</Badge>}
+                          {isUnpaidKasbon && (
+                            <Badge variant="warning">
+                              Sisa {formatCurrency(remainingKasbon)}
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-5 py-3.5 text-xs text-slate-400">
                         {sale.items?.length || 0} macam
                       </td>
-                      <td className="px-5 py-3.5 text-right font-black text-amber-400">
+                      <td
+                        className={`px-5 py-3.5 text-right font-black tabular-nums ${
+                          isVoided ? 'line-through text-slate-400' : 'text-amber-400'
+                        }`}
+                      >
                         {formatCurrency(sale.amount)}
                       </td>
                       <td className="px-5 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
@@ -359,19 +427,40 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                           <button
                             type="button"
                             onClick={() => setActiveSale(sale)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Lihat Rincian Struk"
+                            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                            aria-label="Lihat Rincian Struk"
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setSaleToVoid(sale)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                            title="Batalkan / Void Transaksi"
-                          >
-                            <AlertTriangle className="h-4 w-4" />
-                          </button>
+                          {isUnpaidKasbon && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setKasbonSale(sale);
+                                setSettleAmount(remainingKasbon.toString());
+                                setSettleMethod(PaymentMethod.CASH);
+                              }}
+                              className="p-2 rounded-lg text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                              aria-label="Lunasi Kasbon"
+                              title="Catat Pelunasan Kasbon"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                            </button>
+                          )}
+                          {!isVoided && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSaleToVoid(sale);
+                                setVoidReason('');
+                              }}
+                              className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              aria-label="Batalkan / Void Transaksi"
+                              title="Batalkan / Void Transaksi"
+                            >
+                              <AlertTriangle className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -386,16 +475,13 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
       {/* Slide-over Itemized Drawer */}
       {activeSale && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          {/* Backdrop */}
           <div
             onClick={() => setActiveSale(null)}
             className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"
           />
 
-          {/* Drawer Panel */}
           <div className="relative w-full max-w-md bg-slate-900 border-l border-slate-800 p-6 shadow-2xl z-10 flex flex-col justify-between overflow-y-auto">
             <div className="space-y-6">
-              {/* Drawer Header */}
               <div className="flex items-start justify-between pb-4 border-b border-slate-800">
                 <div>
                   <span className="text-[10px] font-mono text-amber-400 font-bold uppercase tracking-wider">
@@ -411,13 +497,13 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                 <button
                   type="button"
                   onClick={() => setActiveSale(null)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+                  aria-label="Tutup Rincian"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              {/* Customer and Payment Info Card */}
               <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Nama Pelanggan:</span>
@@ -435,23 +521,20 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                   <span className="text-slate-400">Metode Bayar:</span>
                   {getMethodBadge(activeSale.paymentMethod)}
                 </div>
-                {activeSale.paidAmount && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Uang Diterima:</span>
-                    <span className="text-white">{formatCurrency(activeSale.paidAmount)}</span>
-                  </div>
-                )}
-                {activeSale.changeAmount && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Uang Kembalian:</span>
-                    <span className="text-emerald-400 font-bold">
-                      {formatCurrency(activeSale.changeAmount)}
-                    </span>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Terbayar:</span>
+                  <span className="text-white font-mono tabular-nums">
+                    {formatCurrency(activeSale.paidAmount ?? 0)}
+                  </span>
+                </div>
+                {activeSale.status === SaleStatus.VOIDED && (
+                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 mt-2">
+                    <p className="font-bold">Transaksi Dibatalkan (VOID)</p>
+                    {activeSale.voidReason && <p className="mt-0.5">Alasan: {activeSale.voidReason}</p>}
                   </div>
                 )}
               </div>
 
-              {/* Itemized breakdown */}
               <div className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Rincian Barang Terjual ({activeSale.items?.length || 0} item)
@@ -466,11 +549,11 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                         <p className="font-bold text-white">
                           {it.product?.name || `Produk #${it.productId?.slice(0, 6) || 'Item'}`}
                         </p>
-                        <p className="text-[10px] text-slate-500 font-mono">
+                        <p className="text-[11px] text-slate-400 font-mono tabular-nums">
                           {it.quantity} x {formatCurrency(it.priceAtSale)}
                         </p>
                       </div>
-                      <span className="font-mono font-bold text-amber-400">
+                      <span className="font-mono font-bold text-amber-400 tabular-nums">
                         {formatCurrency(it.quantity * it.priceAtSale)}
                       </span>
                     </div>
@@ -478,7 +561,6 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                 </div>
               </div>
 
-              {/* Notes */}
               {activeSale.notes && (
                 <div className="p-3 rounded-xl bg-slate-950/40 border border-slate-800 text-xs text-slate-300">
                   <span className="font-bold text-slate-400 block mb-1">Catatan Transaksi:</span>
@@ -487,13 +569,12 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
               )}
             </div>
 
-            {/* Total and Drawer Actions */}
             <div className="pt-6 border-t border-slate-800 space-y-3">
               <div className="flex justify-between items-baseline">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Total Transaksi
                 </span>
-                <span className="text-2xl font-black text-amber-400">
+                <span className="text-2xl font-black text-amber-400 tabular-nums">
                   {formatCurrency(activeSale.amount)}
                 </span>
               </div>
@@ -507,38 +588,58 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
                 >
                   Cetak Ulang
                 </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setSaleToVoid(activeSale)}
-                  className="w-full text-xs font-bold"
-                >
-                  Void Transaksi
-                </Button>
+                {activeSale.status !== SaleStatus.VOIDED && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setSaleToVoid(activeSale);
+                      setVoidReason('');
+                    }}
+                    className="w-full text-xs font-bold"
+                  >
+                    Void Transaksi
+                  </Button>
+                )}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Void Confirmation Modal */}
+      {/* Real Void Confirmation Modal */}
       <Modal
         isOpen={Boolean(saleToVoid)}
         onClose={() => setSaleToVoid(null)}
-        title="Konfirmasi Pembatalan Transaksi"
-        description="Apakah Anda yakin ingin membatalkan transaksi ini? Transaksi yang dibatalkan akan dihapus dari laporan omset harian."
+        title="Konfirmasi Pembatalan Transaksi (Void)"
+        description="Transaksi akan ditandai VOID di database, stok barang dikembalikan otomatis, dan saldo pelanggan disesuaikan."
         maxWidth="sm"
       >
-        <div className="space-y-4">
+        <form onSubmit={handleConfirmVoid} className="space-y-4">
           {saleToVoid && (
             <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs space-y-1 font-mono">
               <p className="font-bold text-red-300">
                 Struk #TRX-{saleToVoid.id.slice(0, 8).toUpperCase()}
               </p>
-              <p className="text-slate-300">Total: {formatCurrency(saleToVoid.amount)}</p>
-              <p className="text-slate-400">Pelanggan: {saleToVoid.customer?.name || 'Walk-in'}</p>
+              <p className="text-slate-200">Total: {formatCurrency(saleToVoid.amount)}</p>
+              <p className="text-slate-300">Pelanggan: {saleToVoid.customer?.name || 'Walk-in'}</p>
             </div>
           )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="voidReason" className="text-xs font-semibold text-slate-300">
+              Alasan Pembatalan (Wajib)
+            </label>
+            <Input
+              id="voidReason"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Contoh: Salah input jumlah barang"
+              minLength={3}
+              required
+              autoFocus
+            />
+          </div>
 
           <div className="flex gap-2 pt-2">
             <Button
@@ -551,16 +652,82 @@ export default function SalesHistoryClientView({ initialSales }: SalesHistoryCli
               Batal
             </Button>
             <Button
-              type="button"
+              type="submit"
               variant="danger"
               loading={voiding}
-              onClick={handleConfirmVoid}
+              disabled={voidReason.trim().length < 3 || voiding}
               className="flex-2 font-bold"
             >
               Ya, Batalkan Transaksi
             </Button>
           </div>
-        </div>
+        </form>
+      </Modal>
+
+      {/* Kasbon Settlement Modal */}
+      <Modal
+        isOpen={Boolean(kasbonSale)}
+        onClose={() => setKasbonSale(null)}
+        title="Catat Pelunasan Kasbon"
+        description={
+          kasbonSale
+            ? `Pelanggan: ${kasbonSale.customer?.name || '-'} | Total: ${formatCurrency(kasbonSale.amount)}`
+            : ''
+        }
+        maxWidth="sm"
+      >
+        <form onSubmit={handleConfirmSettleKasbon} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="settleAmount" className="text-xs font-semibold text-slate-300">
+              Nominal Diterima (Rp)
+            </label>
+            <Input
+              id="settleAmount"
+              type="number"
+              min={1}
+              value={settleAmount}
+              onChange={(e) => setSettleAmount(e.target.value)}
+              required
+              autoFocus
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="settleMethod" className="text-xs font-semibold text-slate-300">
+              Metode Pembayaran Pelunasan
+            </label>
+            <select
+              id="settleMethod"
+              value={settleMethod}
+              onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+              className="w-full h-11 px-3 rounded-xl bg-slate-950/70 border border-slate-700 text-sm text-white"
+            >
+              <option value={PaymentMethod.CASH}>Tunai</option>
+              <option value={PaymentMethod.QRIS}>QRIS</option>
+              <option value={PaymentMethod.TRANSFER}>Transfer Bank</option>
+            </select>
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setKasbonSale(null)}
+              disabled={settling}
+              className="flex-1"
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={settling}
+              className="flex-2 font-bold"
+            >
+              Simpan Pelunasan
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

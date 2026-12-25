@@ -14,7 +14,7 @@ export class CompaniesService {
           select: {
             products: { where: { deletedAt: null } },
             customers: { where: { deletedAt: null } },
-            sales: true,
+            sales: { where: { status: 'COMPLETED' } },
             users: true,
           },
         },
@@ -29,15 +29,14 @@ export class CompaniesService {
   }
 
   async updateProfile(companyId: string, dto: UpdateCompanyDto) {
-    const updated = await this.prisma.company.update({
+    return this.prisma.company.update({
       where: { id: companyId },
       data: {
         ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.businessType ? { businessType: dto.businessType } : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
         ...(dto.address !== undefined ? { address: dto.address } : {}),
       },
     });
-
-    return updated;
   }
 }

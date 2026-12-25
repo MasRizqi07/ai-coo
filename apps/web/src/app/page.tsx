@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  Sparkles,
+  Activity,
   ArrowRight,
   Brain,
   ShoppingBag,
@@ -12,7 +12,6 @@ import {
   TrendingUp,
   Store,
   Layers,
-  Star,
   Users,
   AlertTriangle,
   Receipt,
@@ -59,7 +58,7 @@ export default async function HomePage() {
           className="mx-auto mt-6 max-w-2xl text-sm sm:text-base lg:text-lg text-slate-300 leading-relaxed font-normal"
           style={{ textWrap: 'balance' }}
         >
-          Ketahui apa yang harus dilakukan hari ini — produk apa yang harus di-restock, pelanggan mana yang harus disapa kembali di WhatsApp, dan strategi terbaik untuk menumbuhkan profit bisnis Anda.
+          Ketahui prioritas operasional hari ini: produk apa yang harus di-restock, pelanggan mana yang perlu disapa kembali di WhatsApp, dan strategi terbaik untuk menjaga arus kas bisnis Anda.
         </p>
 
         {/* Single Primary High-Emphasis CTA + One Secondary CTA */}
@@ -75,7 +74,7 @@ export default async function HomePage() {
             href="/login"
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/80 px-8 py-4 text-sm sm:text-base font-bold text-slate-200 hover:bg-slate-800 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            Lihat Demo Kasir
+            Masuk ke Akun Toko
           </Link>
         </div>
 
@@ -95,7 +94,7 @@ export default async function HomePage() {
           </div>
           <div className="flex items-center gap-2">
             <Store className="h-4 w-4 text-blue-400" />
-            <span>Siap untuk 64+ Juta UMKM</span>
+            <span>Didesain untuk UMKM Indonesia</span>
           </div>
         </div>
       </section>
@@ -155,8 +154,8 @@ export default async function HomePage() {
               {/* AI Daily Brief Preview (3 cols) */}
               <div className="sm:col-span-3 p-3.5 sm:p-5 rounded-2xl bg-linear-to-br from-amber-500/10 via-slate-900/90 to-slate-900/80 border border-amber-500/30 text-left">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                  <Sparkles className="h-4 w-4 text-amber-400" />
-                  <span>Daily Executive Briefing (06:00 WIB)</span>
+                  <Brain className="h-4 w-4 text-amber-400" />
+                  <span>Contoh Briefing Harian (06:00 WIB)</span>
                 </div>
                 <h4 className="text-sm sm:text-base font-bold text-white mt-1.5">
                   &ldquo;Stok Kopi Susu Aren menipis, potensi kehilangan 25 gelas saat jam pulang kantor.&rdquo;
@@ -203,8 +202,8 @@ export default async function HomePage() {
                 <span>Prisma Transaction Engine Active</span>
               </div>
               <div className="hidden sm:flex items-center gap-4">
-                <span>Database: PostgreSQL 16</span>
-                <span>Latency: 18ms</span>
+                <span>Database: PostgreSQL 16 (RLS)</span>
+                <span>Timezone: Asia/Jakarta (WIB)</span>
               </div>
             </div>
           </div>
@@ -287,7 +286,7 @@ export default async function HomePage() {
               Tampilan Antarmuka yang Ringan & Modern
             </h2>
             <p className="mt-3 text-slate-400 text-sm sm:text-base">
-              Dibuat dengan kontras tinggi (WCAG AAA) dan tampilan gelap agar nyaman digunakan sepanjang hari di toko fisik.
+              Dirancang dengan tampilan gelap berkontras tinggi agar nyaman digunakan operator kasir sepanjang hari di toko fisik.
             </p>
           </div>
 
@@ -376,7 +375,7 @@ export default async function HomePage() {
             <div>
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-emerald-300">
                 <TrendingUp className="h-3.5 w-3.5" />
-                <span>Hasil Terbukti</span>
+                <span>Kapabilitas Inti Sistem</span>
               </div>
               <h2 className="mt-4 text-3xl sm:text-4xl font-black text-white tracking-tight">
                 Dirancang Nyata untuk Menaikkan Profit Bisnis Anda
@@ -401,24 +400,24 @@ export default async function HomePage() {
               </div>
             </div>
 
-            {/* Impact Metric Grid */}
+            {/* Architecture Capability Grid */}
             <div className="grid grid-cols-2 gap-4">
               <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl text-center">
-                <p className="text-3xl sm:text-4xl font-black text-amber-400">&lt; 5s</p>
-                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Waktu Checkout Kasir</p>
-                <p className="text-[11px] text-slate-400 mt-1">Antrean toko bergerak lebih cepat</p>
+                <p className="text-3xl sm:text-4xl font-black text-amber-400">ACID</p>
+                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Stok Atomik POS</p>
+                <p className="text-[11px] text-slate-400 mt-1">Cegah stok minus saat jam sibuk</p>
               </div>
 
               <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl text-center">
-                <p className="text-3xl sm:text-4xl font-black text-emerald-400">-40%</p>
-                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Insiden Kehabisan Stok</p>
-                <p className="text-[11px] text-slate-400 mt-1">Stok terisi sebelum jam sibuk</p>
+                <p className="text-3xl sm:text-4xl font-black text-emerald-400">4</p>
+                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Metode Pembayaran</p>
+                <p className="text-[11px] text-slate-400 mt-1">Tunai, QRIS, Transfer &amp; Kasbon</p>
               </div>
 
               <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl text-center">
-                <p className="text-3xl sm:text-4xl font-black text-blue-400">99.9%</p>
-                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Akurasi Multi-Tenant</p>
-                <p className="text-[11px] text-slate-400 mt-1">Isolasi data RLS terjamin</p>
+                <p className="text-3xl sm:text-4xl font-black text-blue-400">RLS</p>
+                <p className="text-xs sm:text-sm font-semibold text-white mt-2">Isolasi Multi-Tenant</p>
+                <p className="text-[11px] text-slate-400 mt-1">Pemisahan data ketat per usaha</p>
               </div>
 
               <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl text-center">
@@ -431,88 +430,79 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Testimonials Section (#testimoni) */}
+      {/* Use Case Scenarios Section (#testimoni) */}
       <section id="testimoni" className="relative z-10 py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-xs font-bold text-purple-300">
-              <Star className="h-3.5 w-3.5 text-amber-400 fill-amber-400" />
-              <span>Kisah Nyata UMKM</span>
+              <Store className="h-3.5 w-3.5 text-amber-400" />
+              <span>Skenario Penerapan UMKM</span>
             </div>
             <h2 className="mt-4 text-3xl sm:text-4xl font-black text-white tracking-tight">
-              Dipercaya Pelaku Usaha di Seluruh Indonesia
+              Dirancang untuk Berbagai Jenis Usaha Harian
             </h2>
             <p className="mt-3 text-slate-400 text-sm sm:text-base">
-              Dari kedai kopi modern hingga toko sembako grosir, AI COO membantu operasional harian berjalan mulus.
+              Dari kedai kopi modern hingga toko sembako dan jasa laundry, alur AI COO menyesuaikan ritme operasional bisnis Anda.
             </p>
           </div>
 
           <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Story 1: Bang Budi (Warkop) */}
             <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-1 text-amber-400 mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
+                <span className="inline-block px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] font-bold text-amber-300 mb-4">
+                  Warkop &amp; Kafe (F&amp;B)
+                </span>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  &ldquo;Dulu saat kafe ramai jam 8 malam, susu UHT sering mendadak habis. Sekarang dengan AI COO, tiap pagi ada peringatan stok mana yang harus dibeli sebelum toko buka.&rdquo;
+                  Deteksi dini bahan baku cepat habis seperti kopi dan susu UHT sebelum jam ramai malam, disertai checkout cepat QRIS/Tunai dan pencatatan Z-Report shift kasir.
                 </p>
               </div>
               <div className="mt-6 pt-4 border-t border-slate-800 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-amber-500/20 border border-amber-500/30 flex items-center justify-center font-bold text-amber-300 text-sm">
-                  BB
+                  F&amp;B
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Bang Budi</h4>
-                  <p className="text-[11px] text-slate-400">Owner Kafe & Warkop Modern, Jakarta</p>
+                  <h4 className="text-sm font-bold text-white">Fokus Operasional</h4>
+                  <p className="text-[11px] text-slate-400">Kecepatan Kasir &amp; Stok Kritis</p>
                 </div>
               </div>
             </div>
 
-            {/* Story 2: Bu Siti (Toko Kelontong) */}
             <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-1 text-amber-400 mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
+                <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-bold text-emerald-300 mb-4">
+                  Toko Kelontong &amp; Retail
+                </span>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  &ldquo;Struk kasir digital yang bisa langsung dikirim ke nomor WhatsApp pelanggan sangat disukai pembeli sembako langganan kami. Pencatatan kasbon juga jadi sangat rapi.&rdquo;
+                  Pantau ribuan SKU dengan ambang stok minimum, catat piutang Kasbon pelanggan secara terpisah dari uang tunai, dan kirim struk digital langsung ke WhatsApp pembeli.
                 </p>
               </div>
               <div className="mt-6 pt-4 border-t border-slate-800 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center font-bold text-emerald-300 text-sm">
-                  BS
+                  RTL
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Bu Siti</h4>
-                  <p className="text-[11px] text-slate-400">Owner Toko Kelontong Berkah, Surabaya</p>
+                  <h4 className="text-sm font-bold text-white">Fokus Operasional</h4>
+                  <p className="text-[11px] text-slate-400">Kontrol Kasbon &amp; HPP Margin</p>
                 </div>
               </div>
             </div>
 
-            {/* Story 3: Mas Deni (Laundry) */}
             <div className="p-6 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-1 text-amber-400 mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
+                <span className="inline-block px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[11px] font-bold text-blue-300 mb-4">
+                  Jasa Laundry &amp; Bengkel
+                </span>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  &ldquo;Fitur segmentasi Pelanggan VIP sangat membantu. Kami bisa memberikan diskon khusus untuk pelanggan yang total transaksinya sudah jutaan rupiah tanpa harus cari manual.&rdquo;
+                  Kelompokkan pelanggan langganan (VIP &amp; Loyal) secara otomatis berdasarkan riwayat belanja, dan terima pengingat AI saat pelanggan rutin lama tidak kembali.
                 </p>
               </div>
               <div className="mt-6 pt-4 border-t border-slate-800 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-blue-500/20 border border-blue-500/30 flex items-center justify-center font-bold text-blue-300 text-sm">
-                  MD
+                  CRM
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Mas Deni</h4>
-                  <p className="text-[11px] text-slate-400">Owner Deni Laundry Express, Bandung</p>
+                  <h4 className="text-sm font-bold text-white">Fokus Operasional</h4>
+                  <p className="text-[11px] text-slate-400">Retensi Pelanggan &amp; Sapaan WA</p>
                 </div>
               </div>
             </div>
@@ -556,7 +546,7 @@ export default async function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-slate-400">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500 text-slate-950 font-black">
-              <Sparkles className="h-4 w-4" />
+              <Activity className="h-4 w-4" />
             </div>
             <div>
               <p className="font-bold text-white text-sm">AI COO</p>
@@ -567,7 +557,7 @@ export default async function HomePage() {
             <a href="#fitur" className="hover:text-amber-400 transition-colors">Fitur</a>
             <a href="#showcase" className="hover:text-amber-400 transition-colors">Sistem</a>
             <a href="#dampak" className="hover:text-amber-400 transition-colors">Dampak</a>
-            <a href="#testimoni" className="hover:text-amber-400 transition-colors">Testimoni</a>
+            <a href="#testimoni" className="hover:text-amber-400 transition-colors">Skenario</a>
             <Link href="/login" className="hover:text-amber-400 transition-colors">Masuk</Link>
           </div>
           <p className="text-slate-400">

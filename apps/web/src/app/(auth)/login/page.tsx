@@ -73,7 +73,7 @@ export default function LoginPage() {
               Alamat Email Bisnis
             </Label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="email"
                 name="email"
@@ -94,7 +94,7 @@ export default function LoginPage() {
               </Label>
             </div>
             <div className="relative">
-              <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+              <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="password"
                 name="password"

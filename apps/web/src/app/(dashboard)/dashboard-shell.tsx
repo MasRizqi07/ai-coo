@@ -92,11 +92,11 @@ export function DashboardShell({
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Sticky Offline Warning Banner */}
         {isOffline && (
-          <div className="bg-red-500 text-white px-4 py-2 text-xs sm:text-sm font-bold flex items-center justify-between z-50 animate-pulse">
+          <div className="bg-red-500 text-white px-4 py-2 text-xs sm:text-sm font-bold flex items-center justify-between z-50">
             <div className="flex items-center gap-2">
               <WifiOff className="h-4 w-4" />
               <span>
-                Koneksi Internet Terputus. Transaksi kasir offline tetap dicatat secara lokal.
+                Koneksi Internet Terputus. Periksa jaringan Anda sebelum memproses transaksi kasir.
               </span>
             </div>
             <button
@@ -152,7 +152,7 @@ export function DashboardShell({
             >
               <span className="relative flex h-2 w-2">
                 <span
-                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                  className={`animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full opacity-75 ${
                     isOffline ? 'bg-red-400' : 'bg-emerald-400'
                   }`}
                 />

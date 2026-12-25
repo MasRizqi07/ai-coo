@@ -1,110 +1,153 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { DailyRevenuePoint } from '@ai-coo/shared-types';
+import {
+  DailyRevenuePoint,
+  DashboardChartsResponse,
+  DashboardStatsResponse,
+} from '@ai-coo/shared-types';
+import {
+  formatWibAxisLabel,
+  getRecentWibDates,
+  getWibStartOfDay,
+  toWibDateString,
+} from '../../common/utils/wib-date.util';
 
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getStats(companyId: string): Promise<any> {
-    // 1. Get total revenue directly from sales (accurate for all transactions)
-    const totalRevenueResult = await this.prisma.sale.aggregate({
-      where: { companyId },
-      _sum: { amount: true },
-    });
+  async getStats(companyId: string): Promise<DashboardStatsResponse> {
+    const startOfTodayWib = getWibStartOfDay(new Date());
 
-    // 2. Get active customers count
-    const activeCustomersCount = await this.prisma.customer.count({
-      where: { companyId, deletedAt: null },
-    });
+    const [
+      totalRevenueResult,
+      summaryCostAgg,
+      kasbonAgg,
+      activeCustomersCount,
+      products,
+      todaySalesCount,
+    ] = await Promise.all([
+      this.prisma.sale.aggregate({
+        where: { companyId, status: 'COMPLETED' },
+        _sum: { amount: true },
+      }),
+      this.prisma.dailySalesSummary.aggregate({
+        where: { companyId },
+        _sum: { grossRevenue: true, grossCost: true },
+      }),
+      this.prisma.customer.aggregate({
+        where: { companyId, deletedAt: null },
+        _sum: { kasbonBalance: true },
+      }),
+      this.prisma.customer.count({
+        where: { companyId, deletedAt: null },
+      }),
+      this.prisma.product.findMany({
+        where: { companyId, deletedAt: null },
+        select: { stockQuantity: true, minStockLevel: true },
+      }),
+      this.prisma.sale.count({
+        where: {
+          companyId,
+          status: 'COMPLETED',
+          date: { gte: startOfTodayWib },
+        },
+      }),
+    ]);
 
-    // 3. Get low stock products count (below threshold or 15)
-    // We fetch products and evaluate against minStockLevel or default 15
-    const products = await this.prisma.product.findMany({
-      where: { companyId, deletedAt: null },
-      select: { stockQuantity: true, minStockLevel: true },
-    });
     const lowStockAlertsCount = products.filter(
-      (p) => p.stockQuantity < (p.minStockLevel || 15),
+      (p) => p.stockQuantity <= (p.minStockLevel || 10),
     ).length;
 
-    // 4. Get today sales count
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-
-    const todaySalesCount = await this.prisma.sale.count({
-      where: {
-        companyId,
-        date: { gte: startOfToday },
-      },
-    });
+    const totalRevenue = Number(totalRevenueResult._sum.amount || 0);
+    const totalCost = Number(summaryCostAgg._sum.grossCost || 0);
+    const grossProfit = totalCost > 0 ? Math.max(totalRevenue - totalCost, 0) : undefined;
+    const unpaidKasbonTotal = Number(kasbonAgg._sum.kasbonBalance || 0);
 
     return {
-      totalRevenue: Number(totalRevenueResult._sum.amount || 0),
+      totalRevenue,
+      grossProfit,
+      unpaidKasbonTotal,
       activeCustomersCount,
       lowStockAlertsCount,
       todaySalesCount,
     };
   }
 
-  async getCharts(companyId: string): Promise<any> {
+  async getCharts(companyId: string, requestedDays = 7): Promise<DashboardChartsResponse> {
+    const days = [7, 14, 30].includes(requestedDays) ? requestedDays : 7;
     const now = new Date();
-    const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-    const dailyPoints: DailyRevenuePoint[] = [];
+    const wibDates = getRecentWibDates(days, now);
+    const prevWibDates = getRecentWibDates(days * 2, now).slice(0, days);
 
-    // Generate date points for the last 7 days
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
-      const dayLabel = `${dayNames[d.getDay()]}, ${d.getDate()}`;
-      dailyPoints.push({
+    const dailyMap = new Map<string, DailyRevenuePoint>();
+    for (const dateStr of wibDates) {
+      dailyMap.set(dateStr, {
         date: dateStr,
-        displayDate: dayLabel,
+        displayDate: formatWibAxisLabel(dateStr),
         revenue: 0,
+        grossProfit: 0,
         salesCount: 0,
       });
     }
 
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
-
-    const sales = await this.prisma.sale.findMany({
+    // Read from materialized DailySalesSummary projection first (CQRS read model)
+    const summaries = await this.prisma.dailySalesSummary.findMany({
       where: {
         companyId,
-        date: { gte: sevenDaysAgo },
-      },
-      select: {
-        amount: true,
-        date: true,
+        businessDateWib: {
+          in: [...prevWibDates, ...wibDates],
+        },
       },
     });
 
-    for (const s of sales) {
-      const sDate = new Date(s.date).toISOString().split('T')[0];
-      const match = dailyPoints.find((p) => p.date === sDate);
-      if (match) {
-        match.revenue += Number(s.amount);
-        match.salesCount += 1;
+    let prevRevenue = 0;
+
+    if (summaries.length > 0) {
+      const prevSet = new Set(prevWibDates);
+      for (const row of summaries) {
+        const rev = Number(row.grossRevenue || 0);
+        const cost = Number(row.grossCost || 0);
+        if (dailyMap.has(row.businessDateWib)) {
+          const point = dailyMap.get(row.businessDateWib)!;
+          point.revenue = rev;
+          point.grossProfit = cost > 0 ? Math.max(rev - cost, 0) : 0;
+          point.salesCount = row.txCount;
+        } else if (prevSet.has(row.businessDateWib)) {
+          prevRevenue += rev;
+        }
+      }
+    } else {
+      // Fallback for pre-projection legacy records: bounded query in WIB window
+      const windowStartUtc = new Date(
+        getWibStartOfDay(now).getTime() - (days * 2 - 1) * 24 * 60 * 60 * 1000,
+      );
+      const sales = await this.prisma.sale.findMany({
+        where: {
+          companyId,
+          status: 'COMPLETED',
+          date: { gte: windowStartUtc },
+        },
+        select: { amount: true, date: true },
+      });
+
+      const prevSet = new Set(prevWibDates);
+      for (const s of sales) {
+        const sWib = toWibDateString(new Date(s.date));
+        const amt = Number(s.amount || 0);
+        if (dailyMap.has(sWib)) {
+          const point = dailyMap.get(sWib)!;
+          point.revenue += amt;
+          point.salesCount += 1;
+        } else if (prevSet.has(sWib)) {
+          prevRevenue += amt;
+        }
       }
     }
 
-    const totalWeekRevenue = dailyPoints.reduce((sum, p) => sum + p.revenue, 0);
+    const revenueTrend = wibDates.map((d) => dailyMap.get(d)!);
+    const totalWeekRevenue = revenueTrend.reduce((sum, p) => sum + p.revenue, 0);
 
-    const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-    fourteenDaysAgo.setHours(0, 0, 0, 0);
-    const prevSales = await this.prisma.sale.aggregate({
-      where: {
-        companyId,
-        date: {
-          gte: fourteenDaysAgo,
-          lt: sevenDaysAgo,
-        },
-      },
-      _sum: { amount: true },
-    });
-
-    const prevRevenue = Number(prevSales._sum.amount || 0);
     let revenueChangePct = 0;
     if (prevRevenue > 0) {
       revenueChangePct = Math.round(((totalWeekRevenue - prevRevenue) / prevRevenue) * 100);
@@ -113,9 +156,10 @@ export class DashboardService {
     }
 
     return {
-      revenueTrend: dailyPoints,
+      revenueTrend,
       totalWeekRevenue,
       revenueChangePct,
+      days,
     };
   }
 }

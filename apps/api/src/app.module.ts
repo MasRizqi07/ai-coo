@@ -10,6 +10,7 @@ import { ProductsModule } from './modules/products/products.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { AiInsightsModule } from './modules/ai-insights/ai-insights.module';
 import { CompaniesModule } from './modules/companies/companies.module';
+import { ShiftsModule } from './modules/shifts/shifts.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { CompaniesModule } from './modules/companies/companies.module';
     SalesModule,
     AiInsightsModule,
     CompaniesModule,
+    ShiftsModule,
 
     // Health check module
     HealthModule,

@@ -1,10 +1,15 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { Processor, WorkerHost, InjectQueue } from '@nestjs/bullmq';
+import { Job, Queue } from 'bullmq';
 import { Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { GenerateInsightsUseCase } from '../../application/use-cases/generate-insights.use-case';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
 
-@Processor('ai-insights')
+interface CompanyInsightJobData {
+  companyId: string;
+  companyName?: string;
+}
+
+@Processor('ai-insights', { concurrency: 5 })
 export class AiInsightsProcessor extends WorkerHost implements OnApplicationBootstrap {
   private readonly logger = new Logger(AiInsightsProcessor.name);
   private hasLoggedRedisWarning = false;
@@ -12,6 +17,8 @@ export class AiInsightsProcessor extends WorkerHost implements OnApplicationBoot
   constructor(
     private readonly generateInsightsUseCase: GenerateInsightsUseCase,
     private readonly prisma: PrismaService,
+    @InjectQueue('ai-insights')
+    private readonly insightsQueue: Queue,
   ) {
     super();
   }
@@ -32,24 +39,40 @@ export class AiInsightsProcessor extends WorkerHost implements OnApplicationBoot
     }
   }
 
-  async process(job: Job<unknown, unknown, string>): Promise<void> {
+  async process(job: Job<CompanyInsightJobData, unknown, string>): Promise<void> {
     if (job.name === 'generate-all-insights') {
-      this.logger.log('Starting daily AI Insights pipeline for all companies...');
-      const companies = await this.prisma.company.findMany();
+      this.logger.log('Fanning out daily AI Insights jobs for all companies...');
+      const companies = await this.prisma.company.findMany({
+        select: { id: true, name: true },
+      });
 
-      for (const company of companies) {
-        try {
-          this.logger.log(`Generating insight for company: ${company.name} (${company.id})`);
-          await this.generateInsightsUseCase.execute(company.id);
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          this.logger.error(
-            `Failed to generate insights for company ${company.id}: ${errorMessage}`,
-          );
-        }
+      if (companies.length === 0) {
+        return;
       }
 
-      this.logger.log('Daily AI Insights pipeline completed.');
+      // Fan out one isolated job per company with exponential backoff retry
+      await this.insightsQueue.addBulk(
+        companies.map((company) => ({
+          name: 'generate-company-insight',
+          data: { companyId: company.id, companyName: company.name },
+          opts: {
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 5000 },
+            removeOnComplete: 100,
+            removeOnFail: 200,
+          },
+        })),
+      );
+
+      this.logger.log(`Enqueued ${companies.length} per-tenant AI insight jobs.`);
+      return;
+    }
+
+    if (job.name === 'generate-company-insight' && job.data?.companyId) {
+      this.logger.log(
+        `Generating insight for company: ${job.data.companyName || job.data.companyId}`,
+      );
+      await this.generateInsightsUseCase.execute(job.data.companyId);
     }
   }
 }

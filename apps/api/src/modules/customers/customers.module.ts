@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CustomersController } from './customers.controller';
 import { CreateCustomerUseCase } from './application/use-cases/create-customer.use-case';
 import { GetCustomersUseCase } from './application/use-cases/get-customers.use-case';
+import { UpdateCustomerUseCase } from './application/use-cases/update-customer.use-case';
 import { DeleteCustomerUseCase } from './application/use-cases/delete-customer.use-case';
 import { CUSTOMER_REPOSITORY } from './domain/repositories/customer.repository.interface';
 import { PrismaCustomerRepository } from './infrastructure/repositories/prisma-customer.repository';
@@ -11,6 +12,7 @@ import { PrismaCustomerRepository } from './infrastructure/repositories/prisma-c
   providers: [
     CreateCustomerUseCase,
     GetCustomersUseCase,
+    UpdateCustomerUseCase,
     DeleteCustomerUseCase,
     {
       provide: CUSTOMER_REPOSITORY,

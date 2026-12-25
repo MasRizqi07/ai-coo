@@ -1,19 +1,31 @@
 import { Entity } from '../../../../common/domain/entity';
 import { SaleItem } from './sale-item.entity';
-import { PaymentMethod } from '@ai-coo/shared-types';
+import {
+  KasbonPaymentRecord,
+  PaymentMethod,
+  PaymentStatus,
+  SaleStatus,
+} from '@ai-coo/shared-types';
 
 export interface SaleProps {
   companyId: string;
   customerId: string | null;
+  shiftId?: string | null;
   amount: number;
   paymentMethod?: PaymentMethod;
+  status?: SaleStatus;
+  paymentStatus?: PaymentStatus;
   paidAmount?: number | null;
   changeAmount?: number | null;
+  dueDate?: Date | null;
+  voidedAt?: Date | null;
+  voidReason?: string | null;
   notes?: string | null;
   items: SaleItem[];
   date?: Date;
   createdAt?: Date;
-  customer?: { id: string; name: string } | null;
+  customer?: { id: string; name: string; phone?: string | null } | null;
+  kasbonPayments?: KasbonPaymentRecord[];
 }
 
 export class Sale extends Entity<SaleProps> {
@@ -28,10 +40,15 @@ export class Sale extends Entity<SaleProps> {
     if (props.amount < 0) {
       throw new Error('Sale amount cannot be negative');
     }
+    const method = props.paymentMethod ?? PaymentMethod.CASH;
     return new Sale(
       {
         ...props,
-        paymentMethod: props.paymentMethod ?? PaymentMethod.CASH,
+        paymentMethod: method,
+        status: props.status ?? SaleStatus.COMPLETED,
+        paymentStatus:
+          props.paymentStatus ??
+          (method === PaymentMethod.KASBON ? PaymentStatus.UNPAID : PaymentStatus.PAID),
         date: props.date ?? new Date(),
         createdAt: props.createdAt ?? new Date(),
       },
@@ -47,6 +64,10 @@ export class Sale extends Entity<SaleProps> {
     return this.props.customerId;
   }
 
+  public get shiftId(): string | null | undefined {
+    return this.props.shiftId;
+  }
+
   public get amount(): number {
     return this.props.amount;
   }
@@ -55,12 +76,32 @@ export class Sale extends Entity<SaleProps> {
     return this.props.paymentMethod ?? PaymentMethod.CASH;
   }
 
+  public get status(): SaleStatus {
+    return this.props.status ?? SaleStatus.COMPLETED;
+  }
+
+  public get paymentStatus(): PaymentStatus {
+    return this.props.paymentStatus ?? PaymentStatus.PAID;
+  }
+
   public get paidAmount(): number | null | undefined {
     return this.props.paidAmount;
   }
 
   public get changeAmount(): number | null | undefined {
     return this.props.changeAmount;
+  }
+
+  public get dueDate(): Date | null | undefined {
+    return this.props.dueDate;
+  }
+
+  public get voidedAt(): Date | null | undefined {
+    return this.props.voidedAt;
+  }
+
+  public get voidReason(): string | null | undefined {
+    return this.props.voidReason;
   }
 
   public get notes(): string | null | undefined {
@@ -73,5 +114,9 @@ export class Sale extends Entity<SaleProps> {
 
   public get date(): Date {
     return this.props.date || new Date();
+  }
+
+  public get kasbonPayments(): KasbonPaymentRecord[] {
+    return this.props.kasbonPayments || [];
   }
 }

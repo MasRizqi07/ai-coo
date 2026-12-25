@@ -13,6 +13,8 @@ describe('CreateSaleUseCase', () => {
       save: jest.fn().mockResolvedValue(undefined),
       findById: jest.fn(),
       findAll: jest.fn(),
+      voidSale: jest.fn(),
+      settleKasbon: jest.fn(),
     };
     useCase = new CreateSaleUseCase(mockRepository);
   });

@@ -159,7 +159,7 @@ export function ReceiptModal({ isOpen, onClose, receipt }: ReceiptModalProps) {
                       <span className="truncate max-w-[180px]">{item.name}</span>
                       <span>{formatCurrency(item.subtotal)}</span>
                     </div>
-                    <div className="text-[10px] text-slate-500 print:text-gray-500">
+                    <div className="text-[10px] text-slate-400 print:text-gray-500">
                       {item.quantity} x {formatCurrency(item.price)}
                     </div>
                   </div>
@@ -192,14 +192,14 @@ export function ReceiptModal({ isOpen, onClose, receipt }: ReceiptModalProps) {
                 )}
 
                 {receipt.notes && (
-                  <div className="pt-2 text-[10px] text-slate-500 italic border-t border-slate-900">
+                  <div className="pt-2 text-[10px] text-slate-400 italic border-t border-slate-900">
                     Catatan: {receipt.notes}
                   </div>
                 )}
               </div>
 
               {/* Footer Thank-you Note */}
-              <div className="text-center pt-3 border-t border-dashed border-slate-800 text-[10px] text-slate-500 print:border-slate-400 print:text-gray-600">
+              <div className="text-center pt-3 border-t border-dashed border-slate-800 text-[10px] text-slate-400 print:border-slate-400 print:text-gray-600">
                 <p>Terima kasih atas kunjungan Anda!</p>
                 <p className="mt-0.5">Barang yang sudah dibeli tidak dapat ditukar/dikembalikan.</p>
               </div>

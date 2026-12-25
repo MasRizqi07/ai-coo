@@ -3,9 +3,19 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
-
 import { Request } from 'express';
 import { JwtUserPayload } from '../../common/types/authenticated-request.interface';
+
+export function resolveJwtSecret(configService: ConfigService): string {
+  const secret = configService.get<string>('JWT_SECRET');
+  if (secret && secret.trim().length > 0) {
+    return secret;
+  }
+  if (configService.get<string>('NODE_ENV') === 'production') {
+    throw new Error('FATAL: JWT_SECRET environment variable must be configured in production.');
+  }
+  return 'dev-only-jwt-secret-do-not-use-in-prod';
+}
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -38,9 +48,8 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtUserPayload>(token, {
-        secret: this.configService.get<string>('JWT_SECRET', 'fallback-secret-for-dev-only'),
+        secret: resolveJwtSecret(this.configService),
       });
-      // Attach the payload to the request object
       request.user = payload;
     } catch {
       throw new UnauthorizedException('Invalid or expired token');

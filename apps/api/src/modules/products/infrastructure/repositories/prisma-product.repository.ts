@@ -27,6 +27,7 @@ export class PrismaProductRepository implements IProductRepository {
         category: record.category,
         minStockLevel: record.minStockLevel,
         price: Money.create(Number(record.price)),
+        costPrice: record.costPrice !== null ? Money.create(Number(record.costPrice)) : null,
         stockQuantity: record.stockQuantity,
         deletedAt: record.deletedAt,
         createdAt: record.createdAt,
@@ -37,7 +38,6 @@ export class PrismaProductRepository implements IProductRepository {
   };
 
   async save(product: Product): Promise<void> {
-    // Assert companyId matches current tenant context
     if (product.companyId !== this.companyId) {
       throw new Error('Tenant mismatch in product save');
     }
@@ -46,10 +46,11 @@ export class PrismaProductRepository implements IProductRepository {
       where: { id: product.id },
       update: {
         name: product.name,
-        sku: product.props.sku,
+        sku: product.props.sku ?? null,
         category: product.props.category,
         minStockLevel: product.props.minStockLevel,
         price: product.price.amount,
+        costPrice: product.costPrice ? product.costPrice.amount : null,
         stockQuantity: product.stockQuantity,
         deletedAt: product.deletedAt,
         updatedAt: product.props.updatedAt,
@@ -58,10 +59,11 @@ export class PrismaProductRepository implements IProductRepository {
         id: product.id,
         companyId: product.companyId,
         name: product.name,
-        sku: product.props.sku,
+        sku: product.props.sku ?? null,
         category: product.props.category,
         minStockLevel: product.props.minStockLevel,
         price: product.price.amount,
+        costPrice: product.costPrice ? product.costPrice.amount : null,
         stockQuantity: product.stockQuantity,
         deletedAt: product.deletedAt,
         createdAt: product.props.createdAt,
