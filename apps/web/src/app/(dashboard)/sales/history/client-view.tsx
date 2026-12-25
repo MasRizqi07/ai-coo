@@ -280,6 +280,8 @@ export default function SalesHistoryClientView({
                 aria-hidden="true"
               />
               <Input
+                id="history-search"
+                name="historySearch"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari no struk, pelanggan, produk..."
@@ -288,6 +290,8 @@ export default function SalesHistoryClientView({
             </div>
 
             <select
+              id="history-date-filter"
+              name="dateFilter"
               aria-label="Filter rentang tanggal WIB"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value as DateFilter)}
@@ -300,6 +304,8 @@ export default function SalesHistoryClientView({
             </select>
 
             <select
+              id="history-method-filter"
+              name="methodFilter"
               aria-label="Filter metode pembayaran"
               value={methodFilter}
               onChange={(e) => setMethodFilter(e.target.value)}
@@ -313,6 +319,8 @@ export default function SalesHistoryClientView({
             </select>
 
             <select
+              id="history-status-filter"
+              name="statusFilter"
               aria-label="Filter status transaksi"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}

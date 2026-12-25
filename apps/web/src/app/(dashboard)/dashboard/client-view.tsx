@@ -189,17 +189,19 @@ export default function DashboardClientView({
             >
               {hasNetProfit ? formatCurrency(netProfit) : 'Belum dihitung'}
             </p>
-            <div className="flex items-center justify-between text-xs text-ink-muted">
-              <span>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-ink-muted">
+              <span className="whitespace-nowrap">
                 {hasNetProfit
-                  ? `Pengeluaran ${formatCompactCurrency(stats.totalExpenses ?? 0)}`
+                  ? `Biaya ${formatCompactCurrency(stats.totalExpenses ?? 0)}`
                   : 'Isi harga modal produk'}
               </span>
-              {typeof stats.todayExpenses === 'number' && stats.todayExpenses > 0 && (
-                <span className="font-mono text-danger tabular-nums">
-                  Hari ini -{formatCompactCurrency(stats.todayExpenses)}
-                </span>
-              )}
+              {typeof stats.todayExpenses === 'number' &&
+                stats.todayExpenses > 0 &&
+                stats.todayExpenses !== stats.totalExpenses && (
+                  <span className="font-mono text-danger tabular-nums whitespace-nowrap">
+                    Hari ini -{formatCompactCurrency(stats.todayExpenses)}
+                  </span>
+                )}
             </div>
           </CardContent>
         </Card>
@@ -393,7 +395,7 @@ export default function DashboardClientView({
                         </div>
                         {(range === 7 || idx % (range === 14 ? 2 : 5) === 0 || idx === trend.length - 1) && (
                           <span className="text-[10px] font-mono text-ink-muted truncate max-w-full">
-                            {point.displayDate.split(' ')[0]}
+                            {point.displayDate.split(' ')[0].replace(/,$/, '')}
                           </span>
                         )}
                       </button>

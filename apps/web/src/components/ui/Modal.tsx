@@ -14,6 +14,12 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+const CONTENT_INPUT_SELECTOR = [
+  'input:not([disabled]):not([type="hidden"])',
+  'textarea:not([disabled])',
+  'select:not([disabled])',
+].join(', ');
+
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -38,7 +44,13 @@ export function Modal({
   const titleId = React.useId();
   const descriptionId = React.useId();
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  const onCloseRef = React.useRef(onClose);
+
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -50,18 +62,28 @@ export function Modal({
     const focusTimer = window.requestAnimationFrame(() => {
       const container = dialogRef.current;
       if (!container) return;
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else {
-        container.focus();
+      if (container.contains(document.activeElement)) return;
+
+      const firstInput = contentRef.current?.querySelector<HTMLElement>(CONTENT_INPUT_SELECTOR);
+      if (firstInput) {
+        firstInput.focus();
+        return;
       }
+
+      const firstBodyFocusable =
+        contentRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (firstBodyFocusable) {
+        firstBodyFocusable.focus();
+        return;
+      }
+
+      container.focus();
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -99,7 +121,7 @@ export function Modal({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const maxWidthClasses = {
     sm: 'max-w-sm',
@@ -119,7 +141,7 @@ export function Modal({
             initial="hidden"
             animate="visible"
             exit="exit"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             className="fixed inset-0 bg-[var(--backdrop-overlay)] print-hidden"
             aria-hidden="true"
           />
@@ -165,7 +187,7 @@ export function Modal({
                 {showCloseButton && (
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={() => onCloseRef.current()}
                     className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-elevated hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label="Tutup dialog"
                   >
@@ -175,7 +197,7 @@ export function Modal({
               </div>
             )}
 
-            <div>{children}</div>
+            <div ref={contentRef}>{children}</div>
           </motion.div>
         </div>
       )}

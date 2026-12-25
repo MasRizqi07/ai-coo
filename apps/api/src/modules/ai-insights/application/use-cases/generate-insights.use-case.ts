@@ -363,7 +363,33 @@ export class GenerateInsightsUseCase implements OnModuleDestroy {
       }
 
       const deterministic = await this.buildDeterministicBrief(companyId);
-      return { ...deterministic, isStale: true };
+      let savedId: string | void = undefined;
+      try {
+        savedId = await this.insightRepository.save(companyId, deterministic, 'DAILY_BRIEF', {
+          modelUsed: 'deterministic-rules-v1',
+        });
+      } catch (saveErr) {
+        this.logger.warn(
+          `Failed to persist deterministic fallback brief: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`,
+        );
+      }
+
+      const persisted: InsightPayload = {
+        ...deterministic,
+        id: typeof savedId === 'string' ? savedId : deterministic.id,
+        modelUsed: 'deterministic-rules-v1',
+        isStale: true,
+      };
+
+      try {
+        if (await this.ensureRedisReady()) {
+          await this.redis.setex(cacheKey, 24 * 60 * 60, JSON.stringify(persisted));
+        }
+      } catch {
+        // Non-blocking cache write
+      }
+
+      return persisted;
     }
   }
 

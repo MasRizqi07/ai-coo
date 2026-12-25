@@ -37,6 +37,11 @@ export function Drawer({
   const descriptionId = React.useId();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  const onCloseRef = React.useRef(onClose);
+
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -47,7 +52,7 @@ export function Drawer({
 
     const focusTimer = window.requestAnimationFrame(() => {
       const container = panelRef.current;
-      if (!container) return;
+      if (!container || container.contains(document.activeElement)) return;
       const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
       if (focusables.length > 0) {
         focusables[0].focus();
@@ -59,7 +64,7 @@ export function Drawer({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -97,7 +102,7 @@ export function Drawer({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const sideMotion = {
     right: { initial: { x: '100%' }, animate: { x: 0 }, exit: { x: '100%' } },
@@ -108,7 +113,8 @@ export function Drawer({
   const sidePosition = {
     right: 'inset-y-0 right-0 h-dvh w-full max-w-md border-l',
     left: 'inset-y-0 left-0 h-dvh w-full max-w-xs border-r',
-    bottom: 'inset-x-0 bottom-0 max-h-[88dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
+    bottom:
+      'inset-x-0 bottom-0 max-h-[88dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
   }[side];
 
   return (
@@ -120,7 +126,7 @@ export function Drawer({
             initial="hidden"
             animate="visible"
             exit="exit"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             className="fixed inset-0 bg-[var(--backdrop-overlay)] print-hidden"
             aria-hidden="true"
           />
@@ -156,7 +162,7 @@ export function Drawer({
                 </div>
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => onCloseRef.current()}
                   aria-label="Tutup panel"
                   className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-elevated hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
