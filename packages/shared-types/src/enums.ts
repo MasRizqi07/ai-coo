@@ -42,3 +42,25 @@ export enum ShiftStatus {
   OPEN = 'OPEN',
   CLOSED = 'CLOSED',
 }
+
+export enum InventoryMovementType {
+  SALE = 'SALE',
+  VOID_RESTORE = 'VOID_RESTORE',
+  RESTOCK = 'RESTOCK',
+  ADJUSTMENT = 'ADJUSTMENT',
+  STOCK_OPNAME = 'STOCK_OPNAME',
+}
+
+export enum ExpenseCategory {
+  BAHAN_BAKU = 'BAHAN_BAKU',
+  OPERASIONAL = 'OPERASIONAL',
+  GAJI = 'GAJI',
+  UTILITAS = 'UTILITAS',
+  LAINNYA = 'LAINNYA',
+}
+
+export enum ActionExecutionStatus {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  DISMISSED = 'DISMISSED',
+}

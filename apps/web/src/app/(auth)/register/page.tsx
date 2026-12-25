@@ -3,15 +3,14 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { ArrowRight, Eye, EyeOff, Store, User, Mail, Lock } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Label } from '../../../components/ui/Label';
 import { Card } from '../../../components/ui/Card';
-import { ArrowRight, Eye, EyeOff, Store, User, Mail, Lock } from 'lucide-react';
+import { BrandLogo } from '../../../components/ui/BrandLogo';
 import { registerAction } from '../../actions/auth';
 import { BusinessType } from '@ai-coo/shared-types';
-import { BrandLogo } from '../../../components/ui/BrandLogo';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -26,178 +25,195 @@ export default function RegisterPage() {
 
     const formData = new FormData(e.currentTarget);
     const dto = {
-      companyName: formData.get('companyName') as string,
+      companyName: String(formData.get('companyName') || '').trim(),
       businessType: formData.get('businessType') as BusinessType,
-      userName: formData.get('userName') as string,
-      email: formData.get('email') as string,
-      password: formData.get('password') as string,
+      userName: String(formData.get('userName') || '').trim(),
+      email: String(formData.get('email') || '').trim(),
+      password: String(formData.get('password') || ''),
     };
 
     const res = await registerAction(dto);
     if (res.success) {
       router.push('/dashboard');
+      router.refresh();
     } else {
-      setError(res.error || 'Pendaftaran gagal. Pastikan data terisi dengan benar.');
+      setError(res.error || 'Pendaftaran gagal. Pastikan seluruh kolom terisi dengan benar.');
       setLoading(false);
     }
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="w-full max-w-md mx-auto"
-    >
-      <Card className="p-6 sm:p-8 rounded-3xl border-slate-800 bg-slate-900/60 backdrop-blur-xl shadow-2xl relative overflow-hidden">
-        {/* Amber Ambient Glow */}
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-48 h-48 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
+    <Card className="p-6 sm:p-8">
+      <div className="flex flex-col items-center text-center mb-6">
+        <Link
+          href="/"
+          className="mb-4 rounded-xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <BrandLogo size="lg" badgeText="UMKM" />
+        </Link>
+        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-ink">
+          Daftarkan Toko UMKM
+        </h1>
+        <p className="text-xs sm:text-sm text-ink-muted mt-1">
+          Buat ruang kerja toko Anda dalam hitungan menit.
+        </p>
+      </div>
 
-        {/* Brand Header */}
-        <div className="flex flex-col items-center text-center mb-6">
-          <Link href="/" className="mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-xl p-1">
-            <BrandLogo size="lg" badgeText="UMKM AI" />
-          </Link>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1">
-            Daftarkan Toko UMKM
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Mulai kelola kasir kilat, inventaris, dan asisten AI gratis
-          </p>
+      {error && (
+        <div
+          role="alert"
+          className="p-3.5 mb-5 text-xs font-semibold text-danger bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] rounded-xl leading-relaxed"
+        >
+          {error}
         </div>
+      )}
 
-        {error && (
-          <div className="p-3.5 mb-4 text-xs font-semibold text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl leading-relaxed">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="companyName" required>
-              Nama Toko / Usaha
-            </Label>
-            <div className="relative">
-              <Store className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <Input
-                id="companyName"
-                name="companyName"
-                placeholder="Contoh: Warkop Berkah Nusantara"
-                required
-                disabled={loading}
-                className="pl-10"
-                autoFocus
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="businessType" required>
-              Kategori Bisnis UMKM
-            </Label>
-            <select
-              aria-label="Kategori Bisnis"
-              id="businessType"
-              name="businessType"
-              className="flex h-11 min-h-[44px] w-full rounded-xl border border-slate-700/80 bg-slate-900/60 px-3.5 py-2 text-xs sm:text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors cursor-pointer"
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="companyName" required>
+            Nama Toko / Usaha
+          </Label>
+          <div className="relative">
+            <Store
+              className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+              aria-hidden="true"
+            />
+            <Input
+              id="companyName"
+              name="companyName"
+              placeholder="Contoh: Warkop Nusantara"
               required
               disabled={loading}
-              defaultValue="WARKOP"
-            >
-              <option value="WARKOP">Warkop / Cafe / Kuliner & Minuman</option>
-              <option value="RETAIL">Toko Kelontong / Swalayan / Retail</option>
-              <option value="TOKO_BANGUNAN">Toko Bangunan & Material</option>
-              <option value="LAUNDRY">Jasa Laundry Kiloan & Satuan</option>
-              <option value="BENGKEL">Bengkel & Sparepart Motor/Mobil</option>
-              <option value="DISTRIBUTOR">Distributor / Grosir</option>
-              <option value="OTHER">Lainnya / Umum</option>
-            </select>
+              className="pl-10"
+              autoFocus
+            />
           </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="userName" required>
-              Nama Pemilik / Penanggung Jawab
-            </Label>
-            <div className="relative">
-              <User className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <Input
-                id="userName"
-                name="userName"
-                placeholder="Contoh: Budi Santoso"
-                required
-                disabled={loading}
-                className="pl-10"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="email" required>
-              Alamat Email Login
-            </Label>
-            <div className="relative">
-              <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                placeholder="budi@toko.id"
-                required
-                disabled={loading}
-                className="pl-10"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="password" required>
-              Kata Sandi (Minimal 8 Karakter)
-            </Label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <Input
-                id="password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Minimal 8 karakter"
-                required
-                minLength={8}
-                disabled={loading}
-                className="pl-10 pr-10"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-3 text-slate-400 hover:text-white p-1 cursor-pointer"
-                aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={loading}
-            className="w-full mt-2 font-bold shadow-lg shadow-amber-500/20"
-          >
-            <span>Daftar Toko & Mulai Gratis</span>
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </form>
-
-        <div className="mt-6 pt-4 border-t border-slate-800 text-center text-xs text-slate-400">
-          Sudah memiliki akun toko?{' '}
-          <Link
-            href="/login"
-            className="font-bold text-amber-400 hover:text-amber-300 transition-colors"
-          >
-            Masuk ke Toko Anda
-          </Link>
         </div>
-      </Card>
-    </motion.div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="businessType" required>
+            Kategori Usaha
+          </Label>
+          <select
+            id="businessType"
+            name="businessType"
+            defaultValue="WARKOP"
+            required
+            disabled={loading}
+            className="flex h-11 min-h-[44px] w-full rounded-xl border border-line-control bg-elevated px-3.5 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+          >
+            <option value="WARKOP">Warkop / Kafe / Kuliner</option>
+            <option value="RETAIL">Toko Kelontong / Retail</option>
+            <option value="TOKO_BANGUNAN">Toko Bangunan &amp; Material</option>
+            <option value="LAUNDRY">Jasa Laundry</option>
+            <option value="BENGKEL">Bengkel &amp; Suku Cadang</option>
+            <option value="DISTRIBUTOR">Distributor / Grosir</option>
+            <option value="OTHER">Usaha Lainnya</option>
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="userName" required>
+            Nama Pemilik Usaha
+          </Label>
+          <div className="relative">
+            <User
+              className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+              aria-hidden="true"
+            />
+            <Input
+              id="userName"
+              name="userName"
+              autoComplete="name"
+              placeholder="Contoh: Budi Santoso"
+              required
+              disabled={loading}
+              className="pl-10"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="email" required>
+            Email Login
+          </Label>
+          <div className="relative">
+            <Mail
+              className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+              aria-hidden="true"
+            />
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="budi@toko.id"
+              required
+              disabled={loading}
+              className="pl-10"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="password" required>
+            Kata Sandi (Minimal 8 Karakter)
+          </Label>
+          <div className="relative">
+            <Lock
+              className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+              aria-hidden="true"
+            />
+            <Input
+              id="password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Minimal 8 karakter"
+              required
+              minLength={8}
+              disabled={loading}
+              className="pl-10 pr-12"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute right-0.5 top-0.5 inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full mt-2">
+          <span>Daftar &amp; Mulai Operasional</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
+
+        <p className="text-[11px] text-ink-muted text-center leading-relaxed">
+          Dengan mendaftar, Anda menyetujui{' '}
+          <Link href="/terms" className="underline hover:text-ink">
+            Syarat Layanan
+          </Link>{' '}
+          dan{' '}
+          <Link href="/privacy" className="underline hover:text-ink">
+            Kebijakan Privasi
+          </Link>
+          .
+        </p>
+      </form>
+
+      <div className="mt-5 pt-4 border-t border-line text-center text-xs text-ink-muted">
+        Sudah memiliki akun toko?{' '}
+        <Link href="/login" className="font-bold text-accent-text hover:underline">
+          Masuk ke Akun
+        </Link>
+      </div>
+    </Card>
   );
 }

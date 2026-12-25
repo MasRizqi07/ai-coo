@@ -3,24 +3,38 @@
 import * as React from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
+  ArrowRight,
   Brain,
-  Calendar,
   CheckCircle2,
-  ShieldAlert,
-  Zap,
-  Target,
-  RefreshCw,
+  Circle,
   MessageCircle,
-  Package,
-  Clock,
+  RefreshCw,
+  TrendingUp,
+  XCircle,
 } from 'lucide-react';
-import { Card } from '../../../components/ui/Card';
-import { Button } from '../../../components/ui/Button';
+import {
+  ActionExecutionStatus,
+  Customer,
+  FastMovingProductStat,
+  InsightActionItem,
+  InsightPayload,
+} from '@ai-coo/shared-types';
+import {
+  cn,
+  formatCurrency,
+  formatDateTimeIndonesian,
+  formatPhoneNumberIndonesian,
+} from '../../../lib/utils';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/Card';
 import { Badge } from '../../../components/ui/Badge';
-import { formatCurrency, formatDateIndonesian } from '../../../lib/utils';
-import { generateInsightAction } from '../../actions/insights';
+import { Button, buttonVariants } from '../../../components/ui/Button';
+import { EmptyState } from '../../../components/ui/EmptyState';
+import {
+  generateInsightAction,
+  updateInsightActionStatusAction,
+} from '../../actions/insights';
 import { toast } from 'sonner';
-import { Customer, FastMovingProductStat, InsightPayload } from '@ai-coo/shared-types';
 
 interface InsightsClientViewProps {
   initialInsight: InsightPayload | null;
@@ -35,427 +49,471 @@ export default function InsightsClientView({
   fastMovingProducts,
   customers,
 }: InsightsClientViewProps) {
-  const [history, setHistory] = React.useState<InsightPayload[]>(() => {
-    if (initialHistory.length > 0) return initialHistory;
-    return initialInsight ? [initialInsight] : [];
-  });
-  const [selectedIndex, setSelectedIndex] = React.useState<number>(0);
-  const [generating, setGenerating] = React.useState<boolean>(false);
-  const [completedActions, setCompletedActions] = React.useState<Record<string, boolean>>({});
+  const [history, setHistory] = React.useState<InsightPayload[]>(initialHistory);
+  const [selectedInsight, setSelectedInsight] = React.useState<InsightPayload | null>(
+    initialInsight || initialHistory[0] || null,
+  );
+  const [generating, setGenerating] = React.useState(false);
+  const [updatingIdx, setUpdatingIdx] = React.useState<number | null>(null);
 
-  React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('ai_coo_resolved_actions');
-        if (saved) {
-          setCompletedActions(JSON.parse(saved));
-        }
-      } catch {
-        // Ignore corrupt local state
-      }
+  const customerMap = React.useMemo(() => {
+    const map = new Map<string, Customer>();
+    for (const c of customers) {
+      map.set(c.id, c);
+      map.set(c.name.toLowerCase(), c);
     }
-  }, []);
-
-  const toggleAction = (id: string) => {
-    setCompletedActions((prev) => {
-      const updated = { ...prev, [id]: !prev[id] };
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('ai_coo_resolved_actions', JSON.stringify(updated));
-      }
-      if (updated[id]) {
-        toast.success('Rekomendasi taktis ditandai selesai.');
-      }
-      return updated;
-    });
-  };
-
-  const churnRiskCustomers = React.useMemo(() => {
-    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
-    return customers
-      .filter((c) => {
-        if (!c.lastPurchaseAt) return false;
-        return Date.now() - new Date(c.lastPurchaseAt).getTime() > fourteenDaysMs;
-      })
-      .slice(0, 5);
+    return map;
   }, [customers]);
 
-  const currentInsight: InsightPayload | null = history[selectedIndex] || initialInsight;
-
-  async function handleGenerateNewInsight() {
+  async function handleGenerate() {
     setGenerating(true);
     const res = await generateInsightAction();
-    if (res.success && res.insight) {
-      setHistory((prev) => [res.insight!, ...prev.slice(0, 13)]);
-      setSelectedIndex(0);
-      toast.success('Analisis operasional AI COO terbaru berhasil disusun!');
-    } else {
-      toast.error(res.error || 'Gagal menghasilkan analisis AI baru');
-    }
     setGenerating(false);
+    if (res.success && res.insight) {
+      setSelectedInsight(res.insight);
+      setHistory((prev) => [res.insight!, ...prev.filter((item) => item.id !== res.insight!.id)]);
+      toast.success('Analisis AI terbaru berhasil dihasilkan.');
+    } else {
+      toast.error(res.error || 'Gagal menghasilkan analisis AI.');
+    }
   }
 
-  const currentActionItems = currentInsight?.actionItems || [];
-  const resolvedCount = currentActionItems.filter((_, idx) => {
-    const key = `action_${currentInsight?.id || selectedIndex}_${idx}`;
-    return Boolean(completedActions[key]);
-  }).length;
+  async function handleToggleStatus(idx: number, nextStatus: ActionExecutionStatus) {
+    if (!selectedInsight?.id) {
+      toast.error('Briefing ini belum memiliki ID tersimpan di server.');
+      return;
+    }
+
+    setUpdatingIdx(idx);
+    const res = await updateInsightActionStatusAction(selectedInsight.id, idx, nextStatus);
+    setUpdatingIdx(null);
+
+    if (!res.success) {
+      toast.error(res.error || 'Gagal memperbarui status tindakan.');
+      return;
+    }
+
+    const updateList = (insight: InsightPayload): InsightPayload => ({
+      ...insight,
+      actionItems: insight.actionItems.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              executionStatus: nextStatus,
+              completedAt:
+                nextStatus === ActionExecutionStatus.COMPLETED ? new Date().toISOString() : null,
+            }
+          : item,
+      ),
+    });
+
+    setSelectedInsight((prev) => (prev ? updateList(prev) : prev));
+    setHistory((prev) =>
+      prev.map((item) => (item.id === selectedInsight.id ? updateList(item) : item)),
+    );
+    toast.success(
+      nextStatus === ActionExecutionStatus.COMPLETED
+        ? 'Tindakan ditandai selesai.'
+        : nextStatus === ActionExecutionStatus.DISMISSED
+          ? 'Tindakan diabaikan.'
+          : 'Status tindakan dikembalikan ke tertunda.',
+    );
+  }
+
+  function resolveActionTarget(item: InsightActionItem): { href: string; external?: boolean; label: string } {
+    if (item.targetType === 'PRODUCT' || item.targetType === 'INVENTORY') {
+      return {
+        href: item.targetId
+          ? `/products?restock=${encodeURIComponent(item.targetId)}`
+          : `/products?q=${encodeURIComponent(item.targetName)}`,
+        label: 'Restok di Produk',
+      };
+    }
+    if (item.targetType === 'CUSTOMER') {
+      const c =
+        (item.targetId ? customerMap.get(item.targetId) : undefined) ||
+        customerMap.get(item.targetName.toLowerCase());
+      const phone = formatPhoneNumberIndonesian(c?.phone);
+      if (phone) {
+        const msg = encodeURIComponent(
+          item.whatsappMessage || `Halo ${item.targetName}, kami dari toko ingin menyapa Anda.`,
+        );
+        return { href: `https://wa.me/${phone}?text=${msg}`, external: true, label: 'Kirim WA' };
+      }
+      return {
+        href: `/customers?q=${encodeURIComponent(item.targetName)}`,
+        label: 'Buka Pelanggan',
+      };
+    }
+    return { href: '/dashboard', label: 'Buka Ringkasan' };
+  }
 
   return (
-    <div className="space-y-8 animate-fade-in-up">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              Arsip AI COO &amp; Rekomendasi Taktis
-            </h2>
-          </div>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Telusuri arsip briefing yang tersimpan di database dan pantau rekomendasi operasional berbasis data aktual toko.
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+            Ringkasan &amp; Arsip AI COO
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Briefing operasional harian dari data transaksi, stok, dan piutang kasbon toko Anda.
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={handleGenerateNewInsight}
-          loading={generating}
-          className="gap-2 text-xs font-bold"
-        >
-          <RefreshCw className="h-4 w-4" />
-          <span>Generate Insight Baru</span>
+        <Button variant="primary" loading={generating} onClick={handleGenerate}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          <span>Buat Analisis Baru</span>
         </Button>
       </div>
 
-      {/* Real Persisted Archive Selector */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
-            <Calendar className="h-4 w-4 text-amber-400" />
-            <span>Arsip Briefing Tersimpan ({history.length})</span>
-          </div>
-          <span className="text-[11px] text-slate-400">Hingga 14 laporan terakhir</span>
-        </div>
-
-        {history.length === 0 ? (
-          <p className="text-xs text-slate-400 py-3">
-            Belum ada arsip briefing tersimpan. Klik &ldquo;Generate Insight Baru&rdquo; untuk membuat laporan pertama Anda.
-          </p>
-        ) : (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {history.map((entry, idx) => {
-              const isSelected = selectedIndex === idx;
-              const entryDate = entry.generatedAt ? new Date(entry.generatedAt) : new Date();
-              return (
-                <button
-                  key={entry.id || idx}
-                  type="button"
-                  onClick={() => setSelectedIndex(idx)}
-                  className={`flex flex-col items-center justify-center min-w-[120px] min-h-[48px] p-3 rounded-2xl border text-center transition-all cursor-pointer select-none ${
-                    isSelected
-                      ? 'bg-amber-500 text-slate-950 font-black border-amber-400 shadow-lg shadow-amber-500/20'
-                      : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
-                  }`}
-                >
-                  <span className="text-xs font-bold">
-                    {idx === 0 ? 'Terbaru' : `Arsip #${idx + 1}`}
-                  </span>
-                  <span
-                    className={`text-[11px] mt-0.5 ${isSelected ? 'text-slate-950 font-semibold' : 'text-slate-400'}`}
-                  >
-                    {entryDate.toLocaleDateString('id-ID', {
-                      day: '2-digit',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Active Selected Briefing Detail */}
-      {currentInsight && (
-        <Card className="rounded-3xl border-amber-500/30 bg-linear-to-br from-slate-900/90 via-slate-950 to-slate-950 p-6 sm:p-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800/80">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                <Brain className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-lg sm:text-xl font-bold text-white">
-                  Briefing Operasional:{' '}
-                  {currentInsight.generatedAt
-                    ? formatDateIndonesian(currentInsight.generatedAt)
-                    : 'Hari Ini'}
-                </h3>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
-                  <Clock className="h-3.5 w-3.5 text-amber-400" />
-                  <span>
-                    Sumber:{' '}
-                    {currentInsight.source === 'openai'
-                      ? 'OpenAI gpt-4o-mini (Tersimpan)'
-                      : currentInsight.source === 'deterministic'
-                        ? 'Analisis Metrik Lokal Deterministik'
-                        : 'Arsip Terverifikasi'}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            <Badge variant={currentInsight.isStale ? 'warning' : 'success'} dot className="text-xs">
-              {currentInsight.isStale ? 'Data Fallback' : 'Terverifikasi'}
-            </Badge>
-          </div>
-
-          <div className="mt-5 p-4 rounded-2xl bg-slate-950/60 border border-slate-800/80">
-            <p className="text-slate-200 text-sm sm:text-base leading-relaxed">
-              {currentInsight.summary}
-            </p>
-          </div>
-
-          <div className="grid gap-6 mt-6 md:grid-cols-2">
-            <div className="p-5 rounded-2xl bg-red-500/5 border border-red-500/20 space-y-3">
-              <h4 className="text-xs sm:text-sm font-bold text-red-400 flex items-center gap-2">
-                <ShieldAlert className="h-4.5 w-4.5" />
-                <span>Evaluasi Risiko Bisnis</span>
-              </h4>
-              <ul className="space-y-2">
-                {currentInsight.risks.map((risk, index) => (
-                  <li
-                    key={index}
-                    className="text-xs text-slate-300 flex items-start gap-2 leading-relaxed"
-                  >
-                    <span className="text-red-400 font-bold">•</span>
-                    <span>{risk}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 space-y-3">
-              <h4 className="text-xs sm:text-sm font-bold text-emerald-400 flex items-center gap-2">
-                <Zap className="h-4.5 w-4.5" />
-                <span>Peluang Pertumbuhan Profit</span>
-              </h4>
-              <ul className="space-y-2">
-                {currentInsight.opportunities.map((opp, index) => (
-                  <li
-                    key={index}
-                    className="text-xs text-slate-300 flex items-start gap-2 leading-relaxed"
-                  >
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span>{opp}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div className="mt-8 pt-6 border-t border-slate-800/80 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Target className="h-4.5 w-4.5 text-amber-400" />
-                  <span>Checklist Eksekusi Rekomendasi Taktis</span>
-                </h4>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Tandai aksi yang telah selesai dijalankan untuk memantau progres harian.
-                </p>
-              </div>
-              <span className="text-xs font-mono font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20 tabular-nums">
-                {resolvedCount} / {currentActionItems.length} Selesai
-              </span>
-            </div>
-
-            {currentActionItems.length === 0 ? (
-              <p className="text-xs text-slate-400 py-3">
-                Belum ada action item spesifik pada briefing ini.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {currentActionItems.map((item, idx) => {
-                  const actionKey = `action_${currentInsight.id || selectedIndex}_${idx}`;
-                  const isResolved = Boolean(completedActions[actionKey]);
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => toggleAction(actionKey)}
-                      className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start justify-between gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                        isResolved
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                          : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span
-                          className={`mt-0.5 h-5 w-5 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                            isResolved
-                              ? 'bg-emerald-500 border-emerald-500 text-slate-950'
-                              : 'border-slate-600 bg-slate-900'
-                          }`}
-                        >
-                          {isResolved && <CheckCircle2 className="h-4 w-4" />}
-                        </span>
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded">
-                              {item.targetType}
-                            </span>
-                            <span className="text-xs font-bold text-amber-400">
-                              {item.targetName}
-                            </span>
-                          </div>
-                          <p
-                            className={`text-xs font-semibold ${
-                              isResolved ? 'line-through text-slate-400' : 'text-white'
-                            }`}
-                          >
-                            {item.action}
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5 leading-normal">
-                            {item.reason}
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                        {isResolved ? 'Selesai' : 'Belum'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {/* Real Fast-Moving SKUs & Churn Risk */}
-      <div className="grid gap-6 grid-cols-1 md:grid-cols-2">
-        <Card className="p-6 bg-slate-900/60 rounded-3xl border-slate-800">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
-                <Package className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">Produk Terlaris 30 Hari Terakhir</h4>
-                <p className="text-[11px] text-slate-400">
-                  Berdasarkan kuantitas terjual aktual &amp; estimasi ketahanan stok
-                </p>
-              </div>
-            </div>
-            <Link href="/products" className="text-xs text-amber-400 hover:underline font-semibold">
-              Lihat Stok
-            </Link>
-          </div>
-
-          <div className="mt-4 space-y-2.5">
-            {fastMovingProducts.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-4">
-                Belum ada riwayat penjualan 30 hari terakhir.
-              </p>
-            ) : (
-              fastMovingProducts.map((p) => (
-                <div
-                  key={p.productId}
-                  className="flex items-center justify-between p-3 rounded-xl bg-slate-950/50 border border-slate-800/80 text-xs"
-                >
-                  <div>
-                    <p className="font-bold text-white">{p.name}</p>
-                    <p className="text-[11px] text-slate-400 font-mono tabular-nums">
-                      Terjual {p.unitsSold} unit ({formatCurrency(p.revenue)})
-                    </p>
-                  </div>
-                  <div className="text-right">
+      {!selectedInsight ? (
+        <EmptyState
+          icon={Brain}
+          title="Belum ada ringkasan AI"
+          description="Tekan tombol di bawah untuk menganalisis omset, kecepatan produk terjual, stok kritis, dan piutang kasbon Anda."
+          actionLabel="Buat Analisis Pertama"
+          onAction={handleGenerate}
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 space-y-6">
+            <Card>
+              <CardHeader className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle>Briefing Operasional</CardTitle>
                     <Badge
-                      variant={p.stockQuantity <= 5 ? 'destructive' : 'warning'}
-                      className="text-[10px]"
+                      variant={selectedInsight.source === 'deterministic' ? 'outline' : 'warning'}
                     >
-                      Sisa {p.stockQuantity} unit
+                      {selectedInsight.source === 'deterministic'
+                        ? 'Aturan Deterministik'
+                        : selectedInsight.modelUsed || 'AI Terstruktur'}
                     </Badge>
-                    {p.daysOfStockLeft !== null && (
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        ~{p.daysOfStockLeft} hari stok
-                      </p>
+                    {selectedInsight.isStale && <Badge variant="default">Perlu Pembaruan</Badge>}
+                  </div>
+                  {selectedInsight.generatedAt && (
+                    <span className="text-xs font-mono text-ink-muted">
+                      {formatDateTimeIndonesian(selectedInsight.generatedAt)}
+                    </span>
+                  )}
+                </div>
+                {(selectedInsight.promptTokens || selectedInsight.completionTokens) && (
+                  <p className="text-xs font-mono text-ink-muted">
+                    Token: {selectedInsight.promptTokens ?? 0} prompt /{' '}
+                    {selectedInsight.completionTokens ?? 0} output
+                  </p>
+                )}
+              </CardHeader>
+
+              <CardContent className="space-y-5">
+                <p className="rounded-xl border border-line bg-elevated p-4 text-sm text-ink leading-relaxed">
+                  {selectedInsight.summary}
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-danger flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      Risiko ({selectedInsight.risks.length})
+                    </p>
+                    {selectedInsight.risks.length === 0 ? (
+                      <p className="text-xs text-ink-muted">Tidak ada risiko utama.</p>
+                    ) : (
+                      <ul className="space-y-1.5 text-xs text-ink-secondary list-disc pl-4">
+                        {selectedInsight.risks.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-success flex items-center gap-1.5">
+                      <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      Peluang ({selectedInsight.opportunities.length})
+                    </p>
+                    {selectedInsight.opportunities.length === 0 ? (
+                      <p className="text-xs text-ink-muted">Tidak ada peluang tambahan.</p>
+                    ) : (
+                      <ul className="space-y-1.5 text-xs text-ink-secondary list-disc pl-4">
+                        {selectedInsight.opportunities.map((o, i) => (
+                          <li key={i}>{o}</li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-        </Card>
 
-        <Card className="p-6 bg-slate-900/60 rounded-3xl border-slate-800">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400">
-                <MessageCircle className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">Deteksi Pelanggan Perlu Disapa</h4>
-                <p className="text-[11px] text-slate-400">
-                  Belum bertransaksi &gt;14 hari sejak kunjungan terakhir
-                </p>
-              </div>
-            </div>
-            <Link href="/customers" className="text-xs text-blue-400 hover:underline font-semibold">
-              Lihat CRM
-            </Link>
-          </div>
-
-          <div className="mt-4 space-y-2.5">
-            {churnRiskCustomers.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-4">
-                Semua pelanggan bertransaksi aktif dalam 14 hari terakhir.
-              </p>
-            ) : (
-              churnRiskCustomers.map((c) => {
-                const cleanPhone = (c.phone || '').replace(/\D/g, '');
-                const waPhone = cleanPhone.startsWith('0')
-                  ? '62' + cleanPhone.slice(1)
-                  : cleanPhone;
-                const waText = encodeURIComponent(
-                  `Halo Kak ${c.name}! Sudah lama tidak mampir ke toko kami. Yuk berkunjung lagi hari ini!`,
-                );
-
-                return (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-950/50 border border-slate-800/80 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-white">{c.name}</p>
-                      <p className="text-[11px] text-slate-400">
-                        {c.phone || 'Tanpa nomor telepon'}
-                      </p>
-                    </div>
-                    {waPhone ? (
-                      <a
-                        href={`https://wa.me/${waPhone}?text=${waText}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 rounded-lg border border-emerald-500/20 transition-colors"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span>Sapa WA</span>
-                      </a>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 italic">Tanpa HP</span>
-                    )}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-ink">
+                      Daftar Tindakan ({selectedInsight.actionItems.length})
+                    </h2>
+                    <span className="text-xs text-ink-muted">Status tersimpan otomatis di server</span>
                   </div>
-                );
-              })
-            )}
+
+                  {selectedInsight.actionItems.length === 0 ? (
+                    <p className="text-xs text-ink-muted">Belum ada tindakan spesifik.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {selectedInsight.actionItems.map((item, idx) => {
+                        const status = item.executionStatus || ActionExecutionStatus.PENDING;
+                        const isDone = status === ActionExecutionStatus.COMPLETED;
+                        const isDismissed = status === ActionExecutionStatus.DISMISSED;
+                        const target = resolveActionTarget(item);
+
+                        return (
+                          <div
+                            key={`${item.targetName}-${idx}`}
+                            className={cn(
+                              'rounded-xl border p-4 space-y-3 transition-colors',
+                              isDone
+                                ? 'border-[var(--status-success-border)] bg-[var(--status-success-soft)]'
+                                : isDismissed
+                                  ? 'border-line bg-canvas opacity-70'
+                                  : 'border-line bg-elevated',
+                            )}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p
+                                    className={cn(
+                                      'text-sm font-bold text-ink',
+                                      isDone && 'line-through',
+                                    )}
+                                  >
+                                    {item.action}
+                                  </p>
+                                  <Badge variant="outline">{item.targetType}</Badge>
+                                  {isDone && <Badge variant="success">Selesai</Badge>}
+                                  {isDismissed && <Badge variant="default">Diabaikan</Badge>}
+                                </div>
+                                <p className="text-xs text-ink-secondary leading-relaxed">
+                                  {item.reason}
+                                </p>
+                                <p className="text-xs text-ink-muted">
+                                  Target: <strong className="text-ink">{item.targetName}</strong>
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant={isDone ? 'secondary' : 'primary'}
+                                  loading={updatingIdx === idx}
+                                  onClick={() =>
+                                    handleToggleStatus(
+                                      idx,
+                                      isDone
+                                        ? ActionExecutionStatus.PENDING
+                                        : ActionExecutionStatus.COMPLETED,
+                                    )
+                                  }
+                                >
+                                  {isDone ? (
+                                    <Circle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  )}
+                                  <span>{isDone ? 'Batal Selesai' : 'Tandai Selesai'}</span>
+                                </Button>
+
+                                {!isDone && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={updatingIdx === idx}
+                                    onClick={() =>
+                                      handleToggleStatus(
+                                        idx,
+                                        isDismissed
+                                          ? ActionExecutionStatus.PENDING
+                                          : ActionExecutionStatus.DISMISSED,
+                                      )
+                                    }
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>{isDismissed ? 'Aktifkan' : 'Abaikan'}</span>
+                                  </Button>
+                                )}
+                              </div>
+
+                              {target.external ? (
+                                <a
+                                  href={target.href}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{target.label}</span>
+                                </a>
+                              ) : (
+                                <Link
+                                  href={target.href}
+                                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                >
+                                  <span>{target.label}</span>
+                                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Kecepatan Penjualan Produk (30 Hari)</CardTitle>
+                <CardDescription>
+                  Proyeksi harian produk terlaris beserta perkiraan sisa hari sebelum stok habis
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {fastMovingProducts.length === 0 ? (
+                  <p className="text-sm text-ink-muted">
+                    Belum ada data kecepatan penjualan produk pada 30 hari terakhir.
+                  </p>
+                ) : (
+                  <>
+                    <div className="hidden md:block overflow-x-auto rounded-xl border border-line">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-elevated text-ink-muted border-b border-line">
+                          <tr>
+                            <th className="px-4 py-3 font-semibold">Produk</th>
+                            <th className="px-4 py-3 font-semibold text-right">Terjual</th>
+                            <th className="px-4 py-3 font-semibold text-right">Omset</th>
+                            <th className="px-4 py-3 font-semibold text-right">Sisa Stok</th>
+                            <th className="px-4 py-3 font-semibold text-right">Estimasi Habis</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {fastMovingProducts.map((p) => (
+                            <tr key={p.productId}>
+                              <td className="px-4 py-3 font-semibold text-ink">{p.name}</td>
+                              <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
+                                {p.unitsSold}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-ink">
+                                {formatCurrency(p.revenue)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono tabular-nums text-ink">
+                                {p.stockQuantity}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <Badge
+                                  variant={
+                                    p.daysOfStockLeft !== null && p.daysOfStockLeft <= 5
+                                      ? 'destructive'
+                                      : 'success'
+                                  }
+                                >
+                                  {p.daysOfStockLeft !== null ? `${p.daysOfStockLeft} hari` : 'Stabil'}
+                                </Badge>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="md:hidden space-y-2.5">
+                      {fastMovingProducts.map((p) => (
+                        <div
+                          key={p.productId}
+                          className="rounded-xl border border-line bg-elevated p-3.5 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-sm font-bold text-ink">{p.name}</p>
+                            <Badge
+                              variant={
+                                p.daysOfStockLeft !== null && p.daysOfStockLeft <= 5
+                                  ? 'destructive'
+                                  : 'success'
+                              }
+                            >
+                              {p.daysOfStockLeft !== null ? `${p.daysOfStockLeft} hari` : 'Stabil'}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-xs">
+                            <div>
+                              <p className="text-ink-muted">Terjual</p>
+                              <p className="font-mono font-bold text-ink tabular-nums">
+                                {p.unitsSold}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-ink-muted">Sisa Stok</p>
+                              <p className="font-mono font-bold text-ink tabular-nums">
+                                {p.stockQuantity}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-ink-muted">Omset</p>
+                              <p className="font-mono font-bold text-ink tabular-nums">
+                                {formatCurrency(p.revenue)}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
           </div>
-        </Card>
-      </div>
+
+          <div className="lg:col-span-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Riwayat Briefing ({history.length})</CardTitle>
+                <CardDescription>Pilih arsip untuk meninjau rekomendasi sebelumnya</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {history.length === 0 ? (
+                  <p className="text-xs text-ink-muted">Belum ada riwayat briefing tersimpan.</p>
+                ) : (
+                  history.map((item, idx) => {
+                    const isSelected = selectedInsight?.id && item.id === selectedInsight.id;
+                    return (
+                      <button
+                        key={item.id || idx}
+                        type="button"
+                        onClick={() => setSelectedInsight(item)}
+                        className={cn(
+                          'w-full text-left rounded-xl border p-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          isSelected
+                            ? 'border-accent bg-[var(--accent-soft)]'
+                            : 'border-line bg-elevated hover:border-line-control',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
+                          <span>
+                            {item.generatedAt ? formatDateTimeIndonesian(item.generatedAt) : 'Terbaru'}
+                          </span>
+                          <span>{item.actionItems.length} aksi</span>
+                        </div>
+                        <p className="mt-1.5 text-xs text-ink line-clamp-2 leading-relaxed">
+                          {item.summary}
+                        </p>
+                      </button>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

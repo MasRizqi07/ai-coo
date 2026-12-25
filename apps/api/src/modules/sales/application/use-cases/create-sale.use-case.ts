@@ -37,6 +37,8 @@ export class CreateSaleUseCase {
     const sale = Sale.create({
       companyId,
       customerId: command.dto.customerId || null,
+      cashierId: TenantContext.getUserId() ?? null,
+      discountAmount: command.dto.discountAmount ?? 0,
       amount: 0,
       paymentMethod: command.dto.paymentMethod,
       paidAmount: command.dto.paidAmount,

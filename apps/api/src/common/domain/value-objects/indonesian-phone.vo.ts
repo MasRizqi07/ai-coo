@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { ValueObject } from '../value-object';
 
 export interface IndonesianPhoneProps {
@@ -12,18 +13,15 @@ export class IndonesianPhone extends ValueObject<IndonesianPhoneProps> {
   public static create(phone: string): IndonesianPhone {
     const cleaned = phone.replace(/\D/g, '');
 
-    // Basic validation for Indonesian numbers (+62 or 08...)
     if (!cleaned.startsWith('62') && !cleaned.startsWith('08')) {
-      throw new Error('Must be a valid Indonesian phone number starting with 62 or 08');
+      throw new BadRequestException('Nomor HP Indonesia harus diawali 08 atau 62');
     }
 
     if (cleaned.length < 10 || cleaned.length > 14) {
-      throw new Error('Phone number length must be between 10 and 14 digits');
+      throw new BadRequestException('Panjang nomor HP Indonesia harus antara 10 hingga 14 digit');
     }
 
-    // Standardize to 62...
     const standardized = cleaned.startsWith('0') ? '62' + cleaned.substring(1) : cleaned;
-
     return new IndonesianPhone({ value: standardized });
   }
 

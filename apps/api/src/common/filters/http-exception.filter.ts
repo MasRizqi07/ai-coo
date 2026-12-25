@@ -1,23 +1,24 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { Logger } from '@ai-coo/logger';
 
-/**
- * Global HTTP exception filter.
- * Transforms all exceptions into the standard error envelope (spec §10.1):
- * { error: { code, message, details } }
- *
- * Security (spec §11): Never returns stack traces or internal error details
- * to the client in production.
- */
+interface PrismaKnownErrorLike {
+  code?: string;
+  meta?: { target?: unknown };
+}
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger({ service: 'HttpExceptionFilter' });
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
+    const request = ctx.getRequest<Request>();
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_ERROR';
-    let message = 'An unexpected error occurred';
+    let message = 'Terjadi kesalahan internal pada server. Silakan coba beberapa saat lagi.';
     let details: Record<string, unknown> | undefined;
 
     if (exception instanceof HttpException) {
@@ -28,16 +29,39 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = exceptionResponse;
       } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
         const resp = exceptionResponse as Record<string, unknown>;
-        message = (resp['message'] as string) || message;
-
-        // class-validator returns message as an array
-        if (Array.isArray(resp['message'])) {
-          message = 'Validation failed';
+        if (typeof resp['message'] === 'string') {
+          message = resp['message'];
+        } else if (Array.isArray(resp['message'])) {
+          message = 'Validasi input gagal';
           details = { validationErrors: resp['message'] };
         }
       }
 
       code = this.statusToCode(status);
+    } else if (this.isPrismaKnownError(exception)) {
+      const prismaCode = exception.code;
+      if (prismaCode === 'P2002') {
+        status = HttpStatus.CONFLICT;
+        code = 'CONFLICT';
+        message = 'Data duplikat sudah terdaftar (email atau kode SKU telah digunakan).';
+      } else if (prismaCode === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        code = 'NOT_FOUND';
+        message = 'Data yang diminta tidak ditemukan.';
+      } else if (prismaCode === 'P2003') {
+        status = HttpStatus.BAD_REQUEST;
+        code = 'BAD_REQUEST';
+        message = 'Referensi data terkait tidak valid.';
+      }
+    }
+
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      const correlationId = request?.headers?.['x-correlation-id'];
+      this.logger.error('Unhandled server exception', exception, {
+        method: request?.method,
+        path: request?.url,
+        correlationId: typeof correlationId === 'string' ? correlationId : undefined,
+      });
     }
 
     response.status(status).json({
@@ -47,6 +71,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
         ...(details ? { details } : {}),
       },
     });
+  }
+
+  private isPrismaKnownError(err: unknown): err is PrismaKnownErrorLike {
+    return (
+      typeof err === 'object' &&
+      err !== null &&
+      'code' in err &&
+      typeof (err as PrismaKnownErrorLike).code === 'string' &&
+      ((err as PrismaKnownErrorLike).code as string).startsWith('P2')
+    );
   }
 
   private statusToCode(status: number): string {

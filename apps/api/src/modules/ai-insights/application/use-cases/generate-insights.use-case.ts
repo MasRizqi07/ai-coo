@@ -1,9 +1,21 @@
-import { Injectable, Inject, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  Inject,
+  HttpException,
+  HttpStatus,
+  OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
 import { Logger } from '@ai-coo/logger';
 import { z } from 'zod';
 import Redis from 'ioredis';
 import { ConfigService } from '@nestjs/config';
-import { FastMovingProductStat, InsightActionItem, InsightPayload } from '@ai-coo/shared-types';
+import {
+  ActionExecutionStatus,
+  FastMovingProductStat,
+  InsightActionItem,
+  InsightPayload,
+} from '@ai-coo/shared-types';
 import {
   IProductRepository,
   PRODUCT_REPOSITORY,
@@ -23,6 +35,8 @@ import {
 import { IAIProvider, AI_PROVIDER } from '../../domain/services/ai-provider.interface';
 import { AggregatedMetrics, AnalyticsService } from '../services/analytics.service';
 import { TenantContext } from '../../../../common/context/tenant-context';
+import { PrismaService } from '../../../../common/prisma/prisma.service';
+import { getRecentWibDates, toWibDateString } from '../../../../common/utils/wib-date.util';
 import { normalizeInsightPayload } from '../../infrastructure/persistence/prisma-insight.repository';
 
 const actionItemSchema = z.object({
@@ -30,7 +44,7 @@ const actionItemSchema = z.object({
   targetName: z.string(),
   action: z.string(),
   reason: z.string(),
-  whatsappMessage: z.string().optional(),
+  whatsappMessage: z.string().nullable().optional(),
 });
 
 const canonicalInsightSchema = z.object({
@@ -41,10 +55,11 @@ const canonicalInsightSchema = z.object({
 });
 
 @Injectable()
-export class GenerateInsightsUseCase {
+export class GenerateInsightsUseCase implements OnModuleDestroy {
   private readonly logger = new Logger({ service: 'GenerateInsightsUseCase' });
   private readonly redis: Redis;
   private readonly manualCooldowns = new Map<string, number>();
+  private readonly dailyQuotaCounts = new Map<string, number>();
 
   constructor(
     @Inject(PRODUCT_REPOSITORY)
@@ -59,6 +74,7 @@ export class GenerateInsightsUseCase {
     private readonly aiProvider: IAIProvider,
     private readonly analyticsService: AnalyticsService,
     private readonly configService: ConfigService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {
     const host = this.configService.get<string>('REDIS_HOST') || '127.0.0.1';
     const port = Number(this.configService.get<number>('REDIS_PORT')) || 6379;
@@ -66,6 +82,7 @@ export class GenerateInsightsUseCase {
       host,
       port,
       lazyConnect: true,
+      connectTimeout: 1000,
       enableOfflineQueue: false,
       maxRetriesPerRequest: 1,
       retryStrategy: (times) => {
@@ -81,16 +98,30 @@ export class GenerateInsightsUseCase {
     });
   }
 
-  /**
-   * Cache-first read for GET /ai-insights/latest.
-   * Never invokes OpenAI synchronously on page load.
-   */
+  onModuleDestroy() {
+    if (typeof this.redis.disconnect === 'function') {
+      this.redis.disconnect();
+    }
+  }
+
+  private async ensureRedisReady(): Promise<boolean> {
+    if (this.redis.status === 'ready') return true;
+    if (this.redis.status === 'wait' && typeof this.redis.connect === 'function') {
+      try {
+        await this.redis.connect();
+        return (this.redis.status as string) === 'ready';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
   async getLatest(companyId: string): Promise<InsightPayload> {
     const cacheKey = `insight:latest:${companyId}`;
 
-    // Tier 1: Redis hot cache
     try {
-      if (this.redis.status === 'ready') {
+      if (await this.ensureRedisReady()) {
         const cached = await this.redis.get(cacheKey);
         if (cached) {
           return normalizeInsightPayload(JSON.parse(cached), { source: 'cache' });
@@ -100,46 +131,73 @@ export class GenerateInsightsUseCase {
       // Fall through to DB
     }
 
-    // Tier 2: Latest persisted insight in PostgreSQL
     const dbInsight = await this.insightRepository.findLatest(companyId);
     if (dbInsight) {
       try {
-        if (this.redis.status === 'ready') {
+        if (await this.ensureRedisReady()) {
           await this.redis.setex(cacheKey, 24 * 60 * 60, JSON.stringify(dbInsight));
         }
       } catch {
-        // Non-blocking cache warm failure
+        // Non-blocking cache warm
       }
       return { ...dbInsight, source: 'database', isStale: false };
     }
 
-    // Tier 3: Deterministic brief built directly from real database metrics
     return this.buildDeterministicBrief(companyId);
   }
 
-  /**
-   * Rate-limited manual trigger for POST /ai-insights/generate.
-   */
   async generateManual(companyId: string): Promise<InsightPayload> {
-    const now = Date.now();
-    const lastTriggered = this.manualCooldowns.get(companyId) || 0;
-    const cooldownMs = 30_000;
+    const cooldownSeconds = 30;
+    const dailyMax = 10;
+    const todayWib = toWibDateString(new Date());
 
-    if (now - lastTriggered < cooldownMs) {
-      const waitSeconds = Math.ceil((cooldownMs - (now - lastTriggered)) / 1000);
-      throw new HttpException(
-        `Harap tunggu ${waitSeconds} detik sebelum memicu analisis AI baru.`,
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    if (await this.ensureRedisReady()) {
+      const cooldownKey = `insight:cooldown:${companyId}`;
+      const acquired = await this.redis.set(cooldownKey, '1', 'EX', cooldownSeconds, 'NX');
+      if (!acquired) {
+        const ttl = await this.redis.ttl(cooldownKey);
+        throw new HttpException(
+          `Harap tunggu ${Math.max(1, ttl)} detik sebelum memicu analisis AI baru.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const quotaKey = `insight:quota:${companyId}:${todayWib}`;
+      const used = await this.redis.incr(quotaKey);
+      if (used === 1) {
+        await this.redis.expire(quotaKey, 24 * 60 * 60);
+      }
+      if (used > dailyMax) {
+        throw new HttpException(
+          `Batas harian analisis manual (${dailyMax}x/hari) telah tercapai. Briefing otomatis tetap berjalan besok pukul 06:00 WIB.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    } else {
+      const now = Date.now();
+      const lastTriggered = this.manualCooldowns.get(companyId) || 0;
+      if (now - lastTriggered < cooldownSeconds * 1000) {
+        const waitSeconds = Math.ceil((cooldownSeconds * 1000 - (now - lastTriggered)) / 1000);
+        throw new HttpException(
+          `Harap tunggu ${waitSeconds} detik sebelum memicu analisis AI baru.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      const quotaKey = `${companyId}:${todayWib}`;
+      const used = (this.dailyQuotaCounts.get(quotaKey) || 0) + 1;
+      if (used > dailyMax) {
+        throw new HttpException(
+          `Batas harian analisis manual (${dailyMax}x/hari) telah tercapai.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      this.manualCooldowns.set(companyId, now);
+      this.dailyQuotaCounts.set(quotaKey, used);
     }
 
-    this.manualCooldowns.set(companyId, now);
     return this.execute(companyId);
   }
 
-  /**
-   * Returns persisted historical AI insights (up to 14 days).
-   */
   async getHistory(companyId: string, limit = 14): Promise<InsightPayload[]> {
     if (this.insightRepository.findHistory) {
       return this.insightRepository.findHistory(companyId, limit);
@@ -148,10 +206,86 @@ export class GenerateInsightsUseCase {
     return latest ? [latest] : [];
   }
 
-  /**
-   * Returns real fast-moving product velocity metrics for the Insights view.
-   */
+  async updateActionStatus(
+    companyId: string,
+    insightId: string,
+    actionIndex: number,
+    status: ActionExecutionStatus,
+    actorUserId?: string,
+    notes?: string,
+  ) {
+    if (!this.insightRepository.updateActionStatus) {
+      throw new HttpException(
+        'Repository does not support action updates',
+        HttpStatus.NOT_IMPLEMENTED,
+      );
+    }
+    const result = await this.insightRepository.updateActionStatus(
+      companyId,
+      insightId,
+      actionIndex,
+      status,
+      actorUserId,
+      notes,
+    );
+
+    // Invalidate Redis latest cache so next GET reflects persisted execution state
+    try {
+      if (await this.ensureRedisReady()) {
+        await this.redis.del(`insight:latest:${companyId}`);
+      }
+    } catch {
+      // Non-blocking
+    }
+
+    return result;
+  }
+
   async getProductVelocity(companyId: string): Promise<FastMovingProductStat[]> {
+    // Prefer pre-aggregated CQRS ProductVelocityDaily projection over full sale scans
+    if (this.prisma && typeof this.prisma.withTenantTransaction === 'function') {
+      const recent30Wib = getRecentWibDates(30, new Date());
+      const projected = await this.prisma.withTenantTransaction(companyId, async (tx) => {
+        const rows = await tx.productVelocityDaily.groupBy({
+          by: ['productId'],
+          where: { companyId, businessDateWib: { in: recent30Wib } },
+          _sum: { unitsSold: true, revenue: true },
+          orderBy: { _sum: { unitsSold: 'desc' } },
+          take: 8,
+        });
+
+        if (rows.length === 0) return [];
+
+        const productIds = rows.map((r) => r.productId);
+        const products = await tx.product.findMany({
+          where: { companyId, id: { in: productIds }, deletedAt: null },
+          select: { id: true, name: true, stockQuantity: true },
+        });
+        const prodMap = new Map(products.map((p) => [p.id, p]));
+
+        return rows
+          .filter((r) => (r._sum.unitsSold || 0) > 0 && prodMap.has(r.productId))
+          .map((r) => {
+            const p = prodMap.get(r.productId)!;
+            const unitsSold = r._sum.unitsSold || 0;
+            const dailyVelocity = unitsSold / 30;
+            return {
+              productId: r.productId,
+              name: p.name,
+              unitsSold,
+              revenue: Number(r._sum.revenue || 0),
+              stockQuantity: p.stockQuantity,
+              daysOfStockLeft:
+                dailyVelocity > 0 ? Math.max(0, Math.round(p.stockQuantity / dailyVelocity)) : null,
+            };
+          });
+      });
+
+      if (projected.length > 0) {
+        return projected;
+      }
+    }
+
     return TenantContext.run(companyId, async () => {
       const [products, sales] = await Promise.all([
         this.productRepository.findAll(),
@@ -167,8 +301,24 @@ export class GenerateInsightsUseCase {
   }
 
   /**
-   * Generates a fresh AI insight via OpenAI (called by scheduled BullMQ worker or manual trigger).
+   * Worker entry point that rethrows on provider failure so BullMQ backoff retries execute.
    */
+  async executeForWorker(companyId: string): Promise<InsightPayload> {
+    const insight = await this.generateFresh(companyId);
+    try {
+      if (await this.ensureRedisReady()) {
+        await this.redis.setex(
+          `insight:latest:${companyId}`,
+          24 * 60 * 60,
+          JSON.stringify(insight),
+        );
+      }
+    } catch {
+      // Non-blocking cache write
+    }
+    return insight;
+  }
+
   async execute(companyId: string): Promise<InsightPayload> {
     const cacheKey = `insight:latest:${companyId}`;
 
@@ -176,7 +326,7 @@ export class GenerateInsightsUseCase {
       const insight = await this.generateFresh(companyId);
 
       try {
-        if (this.redis.status === 'ready') {
+        if (await this.ensureRedisReady()) {
           await this.redis.setex(cacheKey, 24 * 60 * 60, JSON.stringify(insight));
         }
       } catch (cacheErr) {
@@ -192,9 +342,8 @@ export class GenerateInsightsUseCase {
         error,
       );
 
-      // Fallback 1: Redis cache
       try {
-        if (this.redis.status === 'ready') {
+        if (await this.ensureRedisReady()) {
           const cached = await this.redis.get(cacheKey);
           if (cached) {
             return {
@@ -208,13 +357,11 @@ export class GenerateInsightsUseCase {
         // Ignore cache error
       }
 
-      // Fallback 2: Database history
       const dbInsight = await this.insightRepository.findLatest(companyId);
       if (dbInsight) {
         return { ...dbInsight, isStale: true, source: 'database' };
       }
 
-      // Fallback 3: Deterministic brief grounded in real metrics
       const deterministic = await this.buildDeterministicBrief(companyId);
       return { ...deterministic, isStale: true };
     }
@@ -234,10 +381,10 @@ export class GenerateInsightsUseCase {
       if (!hasData) {
         return {
           summary:
-            'Selamat datang di AI COO! Catat produk dan transaksi kasir pertama Anda agar briefing operasional harian dapat disusun dari data aktual toko.',
+            'Selamat datang di AI COO. Catat produk dan transaksi kasir pertama Anda agar briefing operasional harian disusun dari data aktual toko.',
           risks: ['Belum ada data transaksi yang cukup untuk menyusun analisis risiko saat ini.'],
           opportunities: [
-            'Mulai catat penjualan di Kasir POS dan daftarkan pelanggan tetap di CRM untuk analisis retensi otomatis.',
+            'Mulai catat penjualan di Kasir POS dan daftarkan pelanggan tetap di CRM untuk pelacakan retensi otomatis.',
           ],
           actionItems: [],
           generatedAt: new Date().toISOString(),
@@ -257,23 +404,27 @@ export class GenerateInsightsUseCase {
         );
         actionItems.push({
           targetType: 'PRODUCT',
+          targetId: firstLow.id,
           targetName: firstLow.name,
           action: `Restock ${firstLow.name} sebelum jam ramai.`,
           reason: `Sisa stok saat ini ${firstLow.stockQuantity} unit, berisiko kehabisan.`,
+          executionStatus: ActionExecutionStatus.PENDING,
         });
       }
 
       if (metrics.atRiskCustomers.length > 0) {
         const firstRisk = metrics.atRiskCustomers[0];
         risks.push(
-          `${metrics.atRiskCustomers.length} pelanggan belum bertransaksi lagi lebih dari 14 hari (misalnya ${firstRisk.name}).`,
+          `${metrics.atRiskCustomers.length} pelanggan belum bertransaksi lagi lebih dari 14 hari (termasuk ${firstRisk.name}).`,
         );
         actionItems.push({
           targetType: 'CUSTOMER',
+          targetId: firstRisk.id ?? null,
           targetName: firstRisk.name,
           action: `Kirim pesan sapaan WhatsApp ke ${firstRisk.name}.`,
           reason: `Sudah ${firstRisk.daysSinceLastPurchase} hari sejak transaksi terakhir.`,
-          whatsappMessage: `Halo Kak ${firstRisk.name}, sudah lama tidak mampir ke toko kami. Yuk berkunjung lagi hari ini!`,
+          whatsappMessage: `Halo Kak ${firstRisk.name}, sudah lama tidak mampir ke toko kami. Yuk berkunjung lagi hari ini.`,
+          executionStatus: ActionExecutionStatus.PENDING,
         });
       }
 
@@ -291,7 +442,7 @@ export class GenerateInsightsUseCase {
 
       if (metrics.topCustomer) {
         opportunities.push(
-          `${metrics.topCustomer.name} adalah pelanggan terbaik dengan total belanja Rp ${metrics.topCustomer.totalSpent.toLocaleString('id-ID')}. Berikan penawaran khusus pelanggan loyal.`,
+          `${metrics.topCustomer.name} adalah pelanggan dengan belanja tertinggi sebesar Rp ${metrics.topCustomer.totalSpent.toLocaleString('id-ID')}. Berikan penawaran khusus pelanggan setia.`,
         );
       }
 
@@ -300,7 +451,7 @@ export class GenerateInsightsUseCase {
       }
       if (opportunities.length === 0) {
         opportunities.push(
-          'Pertahankan pencatatan transaksi kasir dan lengkapi harga modal (HPP) produk untuk analisis margin.',
+          'Lengkapi harga modal (HPP) produk dan catat pengeluaran harian agar estimasi laba bersih tercatat akurat.',
         );
       }
 
@@ -321,13 +472,21 @@ export class GenerateInsightsUseCase {
     });
   }
 
-  private buildPrompt(metrics: AggregatedMetrics): string {
+  private buildPrompt(
+    metrics: AggregatedMetrics,
+    companyContext?: { name: string; businessType: string } | null,
+  ): string {
+    const storeHeader = companyContext
+      ? `Profil Toko: ${companyContext.name} (Kategori: ${companyContext.businessType})`
+      : 'Profil Toko: UMKM Indonesia';
+
     return `
-Anda adalah AI Chief Operating Officer (COO) untuk UMKM di Indonesia.
+Anda adalah asisten Chief Operating Officer (COO) untuk UMKM di Indonesia.
+${storeHeader}
 Analisis metrik terverifikasi berikut untuk menyusun briefing harian, risiko, peluang, dan rencana tindakan konkret dalam Bahasa Indonesia.
 
 Metrik Terverifikasi:
-1. Tren Pendapatan (7 hari terakhir vs 7 hari sebelumnya):
+1. Tren Pendapatan (7 hari WIB terakhir vs 7 hari sebelumnya):
    - Pendapatan Periode Ini: Rp ${metrics.revenueTrend.currentPeriodRevenue}
    - Pendapatan Periode Sebelumnya: Rp ${metrics.revenueTrend.previousPeriodRevenue}
    - Perubahan Persentase: ${metrics.revenueTrend.percentageChange}%
@@ -341,23 +500,32 @@ ${metrics.lowStockProducts.map((p) => `   - ${p.name} (Stok: ${p.stockQuantity} 
 7. Produk Terlaris (30 hari terakhir): ${metrics.fastestMovingProduct ? `${metrics.fastestMovingProduct.name} (${metrics.fastestMovingProduct.quantitySold} unit terjual)` : 'Tidak ada'}
 
 ATURAN KETAT:
-- JANGAN merekayasa nama pelanggan atau produk baru yang tidak tercantum di atas.
-- JANGAN merekayasa angka keuangan atau stok baru yang tidak tercantum di atas.
-- Tulis tanggapan dalam Bahasa Indonesia yang ringkas, taktis, tanpa em dash, dan mudah dieksekusi pemilik UMKM.
-- Wajib mengembalikan objek JSON sesuai skema camelCase.
+- JANGAN mengarang nama pelanggan, nama produk, atau angka keuangan di luar data di atas.
+- Tulis dalam Bahasa Indonesia yang ringkas, taktis, tanpa karakter em dash, dan langsung bisa dieksekusi pemilik toko.
+- Isi whatsappMessage hanya jika targetType adalah CUSTOMER; isi null untuk targetType lainnya.
 `;
   }
 
   private async generateFresh(companyId: string): Promise<InsightPayload> {
     return TenantContext.run(companyId, async () => {
-      const [products, customers, sales] = await Promise.all([
+      const [products, customers, sales, companyContext] = await Promise.all([
         this.productRepository.findAll(),
         this.customerRepository.findAll(),
         this.saleRepository.findAll(),
+        this.prisma && typeof this.prisma.withTenantTransaction === 'function'
+          ? this.prisma
+              .withTenantTransaction(companyId, (tx) =>
+                tx.company.findUnique({
+                  where: { id: companyId },
+                  select: { name: true, businessType: true },
+                }),
+              )
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const metrics = this.analyticsService.aggregate({ sales, products, customers });
-      const prompt = this.buildPrompt(metrics);
+      const prompt = this.buildPrompt(metrics, companyContext);
 
       const jsonSchema = {
         type: 'object',
@@ -392,8 +560,8 @@ ATURAN KETAT:
                 action: { type: 'string', description: 'Aksi konkret untuk pemilik toko.' },
                 reason: { type: 'string', description: 'Alasan berbasis data.' },
                 whatsappMessage: {
-                  type: 'string',
-                  description: 'Draf pesan WhatsApp opsional bila targetType adalah CUSTOMER.',
+                  type: ['string', 'null'],
+                  description: 'Draf pesan WhatsApp bila targetType CUSTOMER, selain itu null.',
                 },
               },
               required: ['targetType', 'targetName', 'action', 'reason', 'whatsappMessage'],
@@ -405,38 +573,70 @@ ATURAN KETAT:
         additionalProperties: false,
       };
 
-      const validProductNames = new Set(products.map((p) => p.name.toLowerCase()));
-      const validCustomerNames = new Set(customers.map((c) => c.name.toLowerCase()));
+      const productByName = new Map(products.map((p) => [p.name.toLowerCase(), p.id]));
+      const customerByName = new Map(customers.map((c) => [c.name.toLowerCase(), c.id]));
 
       let attempt = 0;
       while (attempt < 2) {
         try {
-          const aiResponseText = await this.aiProvider.generateInsight(prompt, jsonSchema);
+          const providerOut = await this.aiProvider.generateInsight(prompt, jsonSchema);
+          const aiResponseText =
+            typeof providerOut === 'string' ? providerOut : providerOut.content;
+          const modelUsed = typeof providerOut === 'string' ? 'gpt-4o-mini' : providerOut.modelUsed;
+          const promptTokens =
+            typeof providerOut === 'string' ? null : (providerOut.promptTokens ?? null);
+          const completionTokens =
+            typeof providerOut === 'string' ? null : (providerOut.completionTokens ?? null);
+
           const rawParsed: unknown = JSON.parse(aiResponseText);
           const normalized = normalizeInsightPayload(rawParsed, {
             generatedAt: new Date(),
             source: 'openai',
+            modelUsed,
+            promptTokens,
+            completionTokens,
           });
           const validated = canonicalInsightSchema.parse(normalized);
 
-          // Grounding check: downgrade hallucinated entity targets to OTHER if not present in DB
           const groundedItems: InsightActionItem[] = validated.actionItems.map((item) => {
             const lower = item.targetName.toLowerCase();
-            if (
-              (item.targetType === 'PRODUCT' || item.targetType === 'INVENTORY') &&
-              validProductNames.size > 0 &&
-              !validProductNames.has(lower)
-            ) {
-              return { ...item, targetType: 'OTHER' };
+            if (item.targetType === 'PRODUCT' || item.targetType === 'INVENTORY') {
+              const matchedProductId = productByName.get(lower);
+              if (productByName.size > 0 && !matchedProductId) {
+                return {
+                  ...item,
+                  targetType: 'OTHER',
+                  targetId: null,
+                  executionStatus: ActionExecutionStatus.PENDING,
+                };
+              }
+              return {
+                ...item,
+                targetId: matchedProductId ?? null,
+                executionStatus: ActionExecutionStatus.PENDING,
+              };
             }
-            if (
-              item.targetType === 'CUSTOMER' &&
-              validCustomerNames.size > 0 &&
-              !validCustomerNames.has(lower)
-            ) {
-              return { ...item, targetType: 'OTHER' };
+            if (item.targetType === 'CUSTOMER') {
+              const matchedCustomerId = customerByName.get(lower);
+              if (customerByName.size > 0 && !matchedCustomerId) {
+                return {
+                  ...item,
+                  targetType: 'OTHER',
+                  targetId: null,
+                  executionStatus: ActionExecutionStatus.PENDING,
+                };
+              }
+              return {
+                ...item,
+                targetId: matchedCustomerId ?? null,
+                executionStatus: ActionExecutionStatus.PENDING,
+              };
             }
-            return item;
+            return {
+              ...item,
+              targetId: null,
+              executionStatus: ActionExecutionStatus.PENDING,
+            };
           });
 
           const finalPayload: InsightPayload = {
@@ -445,13 +645,26 @@ ATURAN KETAT:
             generatedAt: new Date().toISOString(),
             isStale: false,
             source: 'openai',
+            modelUsed,
+            promptTokens,
+            completionTokens,
           };
 
-          await this.insightRepository.save(companyId, finalPayload, 'DAILY_BRIEF', {
-            modelUsed: 'gpt-4o-mini',
-          });
+          const savedId = await this.insightRepository.save(
+            companyId,
+            finalPayload,
+            'DAILY_BRIEF',
+            {
+              modelUsed,
+              promptTokens,
+              completionTokens,
+            },
+          );
 
-          return finalPayload;
+          return {
+            ...finalPayload,
+            id: typeof savedId === 'string' ? savedId : finalPayload.id,
+          };
         } catch (err) {
           attempt++;
           const errMsg = err instanceof Error ? err.message : String(err);

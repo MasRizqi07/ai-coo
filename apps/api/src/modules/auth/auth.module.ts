@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtAuthGuard, resolveJwtSecret } from './jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 
 @Global()
 @Module({
@@ -27,6 +28,10 @@ import { RolesGuard } from '../../common/guards/roles.guard';
   controllers: [AuthController],
   providers: [
     AuthService,
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

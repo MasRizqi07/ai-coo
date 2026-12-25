@@ -11,6 +11,12 @@ export interface SaleProps {
   companyId: string;
   customerId: string | null;
   shiftId?: string | null;
+  cashierId?: string | null;
+  cashierName?: string | null;
+  receiptNumber?: string | null;
+  subtotalAmount?: number | null;
+  discountAmount?: number;
+  taxAmount?: number;
   amount: number;
   paymentMethod?: PaymentMethod;
   status?: SaleStatus;
@@ -44,6 +50,8 @@ export class Sale extends Entity<SaleProps> {
     return new Sale(
       {
         ...props,
+        discountAmount: props.discountAmount ?? 0,
+        taxAmount: props.taxAmount ?? 0,
         paymentMethod: method,
         status: props.status ?? SaleStatus.COMPLETED,
         paymentStatus:
@@ -66,6 +74,30 @@ export class Sale extends Entity<SaleProps> {
 
   public get shiftId(): string | null | undefined {
     return this.props.shiftId;
+  }
+
+  public get cashierId(): string | null | undefined {
+    return this.props.cashierId;
+  }
+
+  public get cashierName(): string | null | undefined {
+    return this.props.cashierName;
+  }
+
+  public get receiptNumber(): string | null | undefined {
+    return this.props.receiptNumber;
+  }
+
+  public get subtotalAmount(): number | null | undefined {
+    return this.props.subtotalAmount;
+  }
+
+  public get discountAmount(): number {
+    return this.props.discountAmount ?? 0;
+  }
+
+  public get taxAmount(): number {
+    return this.props.taxAmount ?? 0;
   }
 
   public get amount(): number {

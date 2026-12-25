@@ -2,7 +2,7 @@ import { AnalyticsService, AnalyticsInput } from './analytics.service';
 
 describe('AnalyticsService', () => {
   let service: AnalyticsService;
-  // Fixed reference: 2025-06-15T00:00:00.000Z — a stable UTC midnight
+  // Fixed reference: 2025-06-15T00:00:00.000Z (stable UTC midnight)
   const FIXED_NOW = new Date('2025-06-15T00:00:00.000Z').getTime();
 
   beforeEach(() => {
@@ -66,6 +66,7 @@ describe('AnalyticsService', () => {
 
     // 2. Top Customer
     expect(metrics.topCustomer).toEqual({
+      id: 'c2',
       name: 'Customer B',
       totalSpent: 250000,
     });

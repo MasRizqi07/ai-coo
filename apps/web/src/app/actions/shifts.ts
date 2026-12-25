@@ -20,7 +20,7 @@ export async function getCurrentShiftAction(): Promise<{
     return {
       success: false,
       shift: null,
-      error: error instanceof Error ? error.message : 'Gagal memuat status shift kasir',
+      error: error instanceof Error ? error.message : 'Gagal memuat status shift kasir.',
     };
   }
 }
@@ -37,11 +37,13 @@ export async function openShiftAction(openingFloat: number, notes?: string) {
     });
 
     revalidatePath('/sales');
+    revalidatePath('/shifts');
+    revalidatePath('/dashboard');
     return { success: true, shift };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal membuka shift kasir',
+      error: error instanceof Error ? error.message : 'Gagal membuka shift kasir.',
     };
   }
 }
@@ -58,11 +60,13 @@ export async function closeShiftAction(actualCash: number, notes?: string) {
     });
 
     revalidatePath('/sales');
+    revalidatePath('/shifts');
+    revalidatePath('/dashboard');
     return { success: true, shift };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal menutup shift kasir',
+      error: error instanceof Error ? error.message : 'Gagal menutup shift kasir.',
     };
   }
 }

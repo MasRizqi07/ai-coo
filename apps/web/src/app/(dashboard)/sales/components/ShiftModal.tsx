@@ -1,252 +1,236 @@
 'use client';
 
 import * as React from 'react';
+import { Clock, Lock, Unlock } from 'lucide-react';
+import { CashierShift } from '@ai-coo/shared-types';
 import { Modal } from '../../../../components/ui/Modal';
 import { Button } from '../../../../components/ui/Button';
 import { Input } from '../../../../components/ui/Input';
-import { formatCurrency, formatDateTimeIndonesian } from '../../../../lib/utils';
-import {
-  closeShiftAction,
-  getCurrentShiftAction,
-  openShiftAction,
-} from '../../../actions/shifts';
-import { CashierShift } from '@ai-coo/shared-types';
-import { Wallet, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Label } from '../../../../components/ui/Label';
+import { cn, formatCurrency, formatDateTimeIndonesian } from '../../../../lib/utils';
+import { closeShiftAction, openShiftAction } from '../../../actions/shifts';
 import { toast } from 'sonner';
 
 interface ShiftModalProps {
   isOpen: boolean;
   onClose: () => void;
+  currentShift: CashierShift | null;
+  onShiftUpdated: (shift: CashierShift | null) => void;
 }
 
-export function ShiftModal({ isOpen, onClose }: ShiftModalProps) {
-  const [activeShift, setActiveShift] = React.useState<CashierShift | null>(null);
-  const [fetching, setFetching] = React.useState(false);
-  const [submitting, setSubmitting] = React.useState(false);
-  const [initialFloat, setInitialFloat] = React.useState<string>('100000');
-  const [physicalCashInput, setPhysicalCashInput] = React.useState<string>('');
-  const [notes, setNotes] = React.useState<string>('');
+export function ShiftModal({
+  isOpen,
+  onClose,
+  currentShift,
+  onShiftUpdated,
+}: ShiftModalProps) {
+  const [openingFloat, setOpeningFloat] = React.useState('200000');
+  const [actualCash, setActualCash] = React.useState('');
+  const [notes, setNotes] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
+    if (isOpen) {
+      setOpeningFloat('200000');
+      setActualCash(
+        currentShift?.expectedCash !== undefined && currentShift?.expectedCash !== null
+          ? String(currentShift.expectedCash)
+          : '',
+      );
+      setNotes('');
+    }
+  }, [isOpen, currentShift]);
 
-    async function loadShift() {
-      setFetching(true);
-      const res = await getCurrentShiftAction();
-      if (!cancelled) {
-        if (res.success) {
-          setActiveShift(res.shift);
-          setPhysicalCashInput('');
-          setNotes('');
-        } else if (res.error) {
-          toast.error(res.error);
-        }
-        setFetching(false);
-      }
+  const expectedCash = currentShift?.expectedCash ?? currentShift?.openingFloat ?? 0;
+  const actualNumeric = Number(actualCash) || 0;
+  const discrepancy = actualNumeric - expectedCash;
+
+  async function handleOpenShift(e: React.FormEvent) {
+    e.preventDefault();
+    const numeric = Number(openingFloat);
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      toast.error('Modal awal harus angka >= 0.');
+      return;
     }
 
-    void loadShift();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
+    setLoading(true);
+    const res = await openShiftAction(numeric, notes.trim() || undefined);
+    setLoading(false);
 
-  const floatAmount = activeShift ? activeShift.openingFloat : parseFloat(initialFloat) || 0;
-  const systemCashSales = activeShift?.systemCashSales ?? 0;
-  const expectedTotalCash = activeShift?.expectedCash ?? floatAmount + systemCashSales;
-  const physicalCash = parseFloat(physicalCashInput) || 0;
-  const discrepancy = physicalCash - expectedTotalCash;
-
-  async function handleStartShift(e: React.FormEvent) {
-    e.preventDefault();
-    if (floatAmount < 0) return;
-
-    setSubmitting(true);
-    const res = await openShiftAction(floatAmount, notes || undefined);
     if (res.success && res.shift) {
-      setActiveShift(res.shift);
-      toast.success('Shift kasir berhasil dibuka dan dicatat ke database.');
+      toast.success('Shift kasir berhasil dibuka.');
+      onShiftUpdated(res.shift);
       onClose();
     } else {
-      toast.error(res.error || 'Gagal membuka shift kasir');
+      toast.error(res.error || 'Gagal membuka shift kasir.');
     }
-    setSubmitting(false);
   }
 
   async function handleCloseShift(e: React.FormEvent) {
     e.preventDefault();
-    if (physicalCashInput === '') return;
+    if (actualCash.trim() === '' || !Number.isFinite(Number(actualCash)) || Number(actualCash) < 0) {
+      toast.error('Masukkan jumlah uang fisik di laci.');
+      return;
+    }
 
-    setSubmitting(true);
-    const res = await closeShiftAction(physicalCash, notes || undefined);
+    setLoading(true);
+    const res = await closeShiftAction(Number(actualCash), notes.trim() || undefined);
+    setLoading(false);
+
     if (res.success) {
-      setActiveShift(null);
-      toast.success('Z-Report shift kasir berhasil disimpan permanen ke database.');
+      toast.success('Shift kasir berhasil ditutup dan Z-Report disimpan.');
+      onShiftUpdated(null);
       onClose();
     } else {
-      toast.error(res.error || 'Gagal menutup shift kasir');
+      toast.error(res.error || 'Gagal menutup shift kasir.');
     }
-    setSubmitting(false);
   }
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={activeShift ? 'Tutup Shift Kasir (Z-Report)' : 'Buka Shift Kasir Baru'}
-      description={
-        activeShift
-          ? 'Hitung uang fisik di laci kasir dan bandingkan dengan penjualan tunai aktual pada shift ini.'
-          : 'Catat modal tunai awal di laci kasir untuk memulai pencatatan Z-Report shift.'
-      }
       maxWidth="md"
+      title={currentShift ? 'Tutup Shift Kasir (Z-Report)' : 'Buka Shift Kasir Baru'}
+      description={
+        currentShift
+          ? `Dibuka sejak ${formatDateTimeIndonesian(currentShift.openedAt)}`
+          : 'Catat modal uang pecahan di laci sebelum mulai bertransaksi.'
+      }
     >
-      {fetching ? (
-        <div className="py-10 text-center text-xs text-slate-400">
-          Memuat status shift kasir dari server...
-        </div>
-      ) : !activeShift ? (
-        <form onSubmit={handleStartShift} className="space-y-4">
-          <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
-                <Wallet className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">Modal Awal di Laci (Cash Float)</p>
-                <p className="text-[11px] text-slate-400">
-                  Uang pecahan kecil untuk uang kembalian pelanggan
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <Input
-                type="number"
-                min={0}
-                value={initialFloat}
-                onChange={(e) => setInitialFloat(e.target.value)}
-                placeholder="100000"
-                className="text-base font-bold text-amber-400"
-                required
-              />
-              <div className="flex flex-wrap gap-2 pt-1">
-                {[50000, 100000, 200000, 500000].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setInitialFloat(preset.toString())}
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-slate-200 hover:bg-slate-700 cursor-pointer"
-                  >
-                    {formatCurrency(preset)}
-                  </button>
-                ))}
-              </div>
-            </div>
+      {!currentShift ? (
+        <form onSubmit={handleOpenShift} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="shift-float" required>
+              Modal Awal Laci Kasir (Rp)
+            </Label>
+            <Input
+              id="shift-float"
+              type="number"
+              min={0}
+              value={openingFloat}
+              onChange={(e) => setOpeningFloat(e.target.value)}
+              className="font-mono font-bold"
+              required
+            />
           </div>
 
-          <div className="flex gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1">
+          <div className="space-y-1.5">
+            <Label htmlFor="shift-open-notes">Catatan Shift (Opsional)</Label>
+            <Input
+              id="shift-open-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Contoh: Shift Pagi 08:00 - 16:00"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-line">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={loading}>
               Batal
             </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={submitting}
-              className="flex-2 font-bold"
-            >
-              <span>Buka Shift Kasir</span>
-              <ArrowRight className="h-4 w-4" />
+            <Button type="submit" variant="primary" loading={loading}>
+              <Unlock className="h-4 w-4" aria-hidden="true" />
+              <span>Buka Shift</span>
             </Button>
           </div>
         </form>
       ) : (
         <form onSubmit={handleCloseShift} className="space-y-4">
-          <div className="rounded-2xl bg-slate-950/60 border border-slate-800 p-4 space-y-3 font-mono text-xs tabular-nums">
-            <div className="flex justify-between text-slate-400">
-              <span>Shift Dimulai:</span>
-              <span className="text-white">{formatDateTimeIndonesian(activeShift.openedAt)}</span>
+          <div className="rounded-xl border border-line bg-elevated p-4 space-y-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-ink pb-1.5 border-b border-line">
+              <Clock className="h-4 w-4 text-accent-text" aria-hidden="true" />
+              <span>Ringkasan Kas Sistem</span>
             </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Modal Awal Laci:</span>
-              <span className="text-white">{formatCurrency(activeShift.openingFloat)}</span>
+            <div className="flex justify-between text-ink-secondary">
+              <span>Modal Awal Laci</span>
+              <span className="font-mono tabular-nums">{formatCurrency(currentShift.openingFloat)}</span>
             </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Penjualan Tunai Shift ({activeShift.cashSalesCount || 0} struk):</span>
-              <span className="text-emerald-400 font-bold">
-                +{formatCurrency(systemCashSales)}
+            <div className="flex justify-between text-ink-secondary">
+              <span>Pemasukan Tunai (POS + Cicilan Kasbon)</span>
+              <span className="font-mono tabular-nums text-success">
+                +{formatCurrency(currentShift.systemCashSales ?? 0)}
               </span>
             </div>
-            <div className="pt-2 border-t border-slate-800 flex justify-between font-bold text-sm">
-              <span className="text-white">Total Seharusnya di Laci:</span>
-              <span className="text-amber-400">{formatCurrency(expectedTotalCash)}</span>
+            <div className="flex justify-between text-ink-secondary">
+              <span>Pengeluaran Kas Shift</span>
+              <span className="font-mono tabular-nums text-danger">
+                -{formatCurrency(currentShift.cashExpenseTotal ?? 0)}
+              </span>
+            </div>
+            <div className="flex justify-between font-bold text-sm text-ink pt-2 border-t border-line">
+              <span>Ekspektasi Tunai di Laci</span>
+              <span className="font-mono tabular-nums text-accent-text">
+                {formatCurrency(expectedCash)}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-line text-[11px] text-ink-muted">
+              <div>
+                <p>QRIS</p>
+                <p className="font-mono font-semibold text-ink tabular-nums">
+                  {formatCurrency(currentShift.qrisTotal ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p>Transfer</p>
+                <p className="font-mono font-semibold text-ink tabular-nums">
+                  {formatCurrency(currentShift.transferTotal ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p>Kasbon Baru</p>
+                <p className="font-mono font-semibold text-ink tabular-nums">
+                  {formatCurrency(currentShift.kasbonTotal ?? 0)}
+                </p>
+              </div>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label
-              htmlFor="physicalCashInput"
-              className="text-xs font-bold uppercase tracking-wider text-slate-300"
-            >
-              Hitung Uang Fisik Aktual di Laci (Rp)
-            </label>
+            <Label htmlFor="actual-cash" required>
+              Total Uang Fisik di Laci Sekarang (Rp)
+            </Label>
             <Input
-              id="physicalCashInput"
+              id="actual-cash"
               type="number"
               min={0}
-              value={physicalCashInput}
-              onChange={(e) => setPhysicalCashInput(e.target.value)}
-              placeholder="Masukkan total hitungan fisik"
-              className="text-base font-bold text-white"
+              value={actualCash}
+              onChange={(e) => setActualCash(e.target.value)}
+              className="font-mono font-bold text-base"
               required
-              autoFocus
             />
           </div>
 
-          {physicalCashInput !== '' && (
-            <div
-              className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
-                discrepancy === 0
-                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                  : discrepancy < 0
-                    ? 'bg-red-500/10 border-red-500/20 text-red-400'
-                    : 'bg-amber-500/10 border-amber-500/20 text-amber-400'
-              }`}
+          <div className="flex items-center justify-between rounded-xl border border-line bg-canvas px-4 py-3 text-xs">
+            <span className="font-semibold text-ink-secondary">Selisih (Fisik - Sistem)</span>
+            <span
+              className={cn(
+                'font-mono text-sm font-extrabold tabular-nums',
+                discrepancy === 0 ? 'text-success' : discrepancy < 0 ? 'text-danger' : 'text-accent-text',
+              )}
             >
-              <div className="flex items-center gap-2">
-                {discrepancy === 0 ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                ) : (
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                )}
-                <span>
-                  {discrepancy === 0
-                    ? 'Laci Seimbang (Uang Fisik Cocok)'
-                    : discrepancy < 0
-                      ? 'Selisih Kurang'
-                      : 'Selisih Lebih'}
-                </span>
-              </div>
-              <span className="font-mono font-bold text-sm tabular-nums">
-                {discrepancy >= 0 ? '+' : ''}
-                {formatCurrency(discrepancy)}
-              </span>
-            </div>
-          )}
+              {discrepancy > 0 ? '+' : ''}
+              {formatCurrency(discrepancy)}
+            </span>
+          </div>
 
-          <div className="flex gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1">
-              Tutup Modal
+          <div className="space-y-1.5">
+            <Label htmlFor="shift-close-notes">Catatan Tutup Shift (Opsional)</Label>
+            <Input
+              id="shift-close-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Contoh: Selisih karena kembalian receh"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-line">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={loading}>
+              Batal
             </Button>
-            <Button
-              type="submit"
-              variant="danger"
-              loading={submitting}
-              disabled={physicalCashInput === '' || submitting}
-              className="flex-2 font-bold"
-            >
-              Simpan Z-Report &amp; Tutup Shift
+            <Button type="submit" variant="primary" loading={loading}>
+              <Lock className="h-4 w-4" aria-hidden="true" />
+              <span>Tutup Shift &amp; Simpan</span>
             </Button>
           </div>
         </form>

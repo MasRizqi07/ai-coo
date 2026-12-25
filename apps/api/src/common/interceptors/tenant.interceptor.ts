@@ -6,40 +6,39 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
-import { PrismaService } from '../prisma/prisma.service';
 import { TenantContext } from '../context/tenant-context';
 import { AuthenticatedRequest } from '../types/authenticated-request.interface';
 
 /**
- * Interceptor that sets the PostgreSQL Row-Level Security tenant context
- * based on the authenticated user's JWT payload.
- * Must be used AFTER JwtAuthGuard.
+ * Binds authenticated tenant and actor metadata into AsyncLocalStorage.
+ * Database RLS is enforced per-transaction via PrismaService.withTenantTransaction.
  */
 @Injectable()
 export class TenantInterceptor implements NestInterceptor {
-  constructor(private readonly prisma: PrismaService) {}
-
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<any>> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
 
     if (!user || !user.companyId) {
-      throw new UnauthorizedException('User context or company ID missing from request');
+      throw new UnauthorizedException('Konteks tenant atau identitas perusahaan tidak ditemukan.');
     }
 
-    // Set the tenant in the database session for RLS
-    await this.prisma.setTenant(user.companyId);
-
-    // Wrap the handler execution in the TenantContext async local storage
     return new Observable((subscriber) => {
-      TenantContext.run(user.companyId, () => {
-        const subscription = next.handle().subscribe({
-          next: (val) => subscriber.next(val),
-          error: (err) => subscriber.error(err),
-          complete: () => subscriber.complete(),
-        });
-        return () => subscription.unsubscribe();
-      });
+      TenantContext.run(
+        {
+          companyId: user.companyId,
+          userId: user.sub,
+          role: user.role,
+        },
+        () => {
+          const subscription = next.handle().subscribe({
+            next: (val) => subscriber.next(val),
+            error: (err) => subscriber.error(err),
+            complete: () => subscriber.complete(),
+          });
+          return () => subscription.unsubscribe();
+        },
+      );
     });
   }
 }

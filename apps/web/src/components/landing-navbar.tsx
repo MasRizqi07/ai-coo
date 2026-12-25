@@ -3,8 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Menu, X } from 'lucide-react';
-
 import { BrandLogo } from './ui/BrandLogo';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { buttonVariants } from './ui/Button';
 
 interface LandingNavbarProps {
   token?: string | null;
@@ -13,127 +14,132 @@ interface LandingNavbarProps {
 export function LandingNavbar({ token }: LandingNavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
+  React.useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
+  const navLinks = [
+    { href: '#fitur', label: 'Fitur' },
+    { href: '#alur', label: 'Alur Kerja' },
+    { href: '#skenario', label: 'Skenario UMKM' },
+    { href: '#arsitektur', label: 'Keamanan Data' },
+  ];
+
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-2xl transition-colors">
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Logo */}
-        <Link href="/" className="focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-xl p-1">
-          <BrandLogo size="md" badgeText="UMKM AI" />
+    <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-16 sm:h-18 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <Link
+          href="/"
+          className="rounded-xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <BrandLogo size="md" badgeText="UMKM" />
         </Link>
 
-        {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
-          <a href="#fitur" className="hover:text-amber-400 transition-colors focus:outline-none focus-visible:text-amber-400">
-            Fitur Unggulan
-          </a>
-          <a href="#showcase" className="hover:text-amber-400 transition-colors focus:outline-none focus-visible:text-amber-400">
-            Tampilan Sistem
-          </a>
-          <a href="#dampak" className="hover:text-amber-400 transition-colors focus:outline-none focus-visible:text-amber-400">
-            Dampak Bisnis
-          </a>
-          <a href="#testimoni" className="hover:text-amber-400 transition-colors focus:outline-none focus-visible:text-amber-400">
-            Kisah Sukses
-          </a>
+        <nav aria-label="Navigasi beranda" className="hidden md:flex items-center gap-7 text-sm font-medium text-ink-secondary">
+          {navLinks.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md px-1 py-1"
+            >
+              {item.label}
+            </a>
+          ))}
         </nav>
 
-        {/* Desktop Action Buttons: Visually secondary/outline CTA */}
-        <div className="hidden sm:flex items-center gap-3">
+        <div className="hidden sm:flex items-center gap-2.5">
+          <ThemeToggle />
           {token ? (
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-2 text-xs sm:text-sm font-semibold text-amber-300 hover:bg-amber-500/15 hover:border-amber-400 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 motion-reduce:transition-none"
+              className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
-              Buka Dashboard <ArrowRight className="h-4 w-4" />
+              <span>Buka Dashboard</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           ) : (
             <>
               <Link
                 href="/login"
-                className="rounded-xl px-4 py-2 text-xs sm:text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-900/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
               >
                 Masuk
               </Link>
               <Link
                 href="/register"
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-2 text-xs sm:text-sm font-semibold text-amber-300 hover:bg-amber-500/20 hover:border-amber-400 transition-all active:scale-95 shadow-sm shadow-amber-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 motion-reduce:transition-none"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
               >
-                Daftar Toko <ArrowRight className="h-4 w-4" />
+                <span>Daftar Toko</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </>
           )}
         </div>
 
-        {/* Mobile Menu Hamburger Button */}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          aria-expanded={mobileMenuOpen}
-          aria-label={mobileMenuOpen ? 'Tutup navigasi' : 'Buka navigasi'}
-          className="flex sm:hidden p-2 rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-        >
-          {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
-        </button>
+        <div className="flex sm:hidden items-center gap-2">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-line bg-surface text-ink-secondary hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {mobileMenuOpen ? (
+              <X className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Mobile Collapsible Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="sm:hidden border-b border-slate-800 bg-slate-950/95 px-6 py-6 space-y-4 backdrop-blur-2xl animate-fade-in-up">
-          <nav className="flex flex-col space-y-3 text-sm font-medium text-slate-300">
-            <a
-              href="#fitur"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 hover:text-amber-400 transition-colors"
-            >
-              Fitur Unggulan
-            </a>
-            <a
-              href="#showcase"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 hover:text-amber-400 transition-colors"
-            >
-              Tampilan Sistem
-            </a>
-            <a
-              href="#dampak"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 hover:text-amber-400 transition-colors"
-            >
-              Dampak Bisnis
-            </a>
-            <a
-              href="#testimoni"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 hover:text-amber-400 transition-colors"
-            >
-              Kisah Sukses
-            </a>
+        <div className="sm:hidden border-t border-line bg-surface px-4 py-4 space-y-4">
+          <nav aria-label="Navigasi mobile" className="flex flex-col space-y-1">
+            {navLinks.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] items-center rounded-xl px-3 text-sm font-medium text-ink-secondary hover:bg-elevated hover:text-ink"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
-          <div className="pt-4 border-t border-slate-800/80 flex flex-col gap-2.5">
+          <div className="pt-3 border-t border-line flex flex-col gap-2.5">
             {token ? (
               <Link
                 href="/dashboard"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-300 hover:bg-amber-500/20"
+                className={buttonVariants({ variant: 'primary', className: 'w-full' })}
               >
-                Buka Dashboard <ArrowRight className="h-4 w-4" />
+                <span>Buka Dashboard</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             ) : (
               <>
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-center py-2.5 text-sm font-medium text-slate-300 hover:text-white rounded-xl bg-slate-900 border border-slate-800"
+                  className={buttonVariants({ variant: 'outline', className: 'w-full' })}
                 >
                   Masuk ke Akun
                 </Link>
                 <Link
                   href="/register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-300 hover:bg-amber-500/20"
+                  className={buttonVariants({ variant: 'primary', className: 'w-full' })}
                 >
-                  Daftar Toko Gratis <ArrowRight className="h-4 w-4" />
+                  <span>Daftar Toko Sekarang</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </>
             )}

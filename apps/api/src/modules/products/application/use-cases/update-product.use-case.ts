@@ -20,6 +20,17 @@ export class UpdateProductUseCase {
   ) {}
 
   async execute(command: UpdateProductCommand): Promise<Product> {
+    if (this.productRepository.updateDetailsAtomic) {
+      const updated = await this.productRepository.updateDetailsAtomic(
+        command.productId,
+        command.dto,
+      );
+      if (!updated) {
+        throw new NotFoundException(`Produk ${command.productId} tidak ditemukan`);
+      }
+      return updated;
+    }
+
     const product = await this.productRepository.findById(command.productId);
     if (!product) {
       throw new NotFoundException(`Product ${command.productId} not found`);
@@ -28,6 +39,8 @@ export class UpdateProductUseCase {
     product.updateDetails({
       name: command.dto.name,
       sku: command.dto.sku,
+      barcode: command.dto.barcode,
+      unit: command.dto.unit,
       category: command.dto.category,
       price: command.dto.price !== undefined ? Money.create(command.dto.price) : undefined,
       costPrice:

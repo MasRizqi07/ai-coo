@@ -25,6 +25,7 @@ describe('PrismaSaleRepository', () => {
         create: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       customer: {
         findFirst: jest.fn(),
@@ -293,9 +294,9 @@ describe('PrismaSaleRepository', () => {
         return repository.voidSale('sale-1', 'Salah input');
       });
 
-      expect(mockTx.sale.update).toHaveBeenCalledWith(
+      expect(mockTx.sale.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'sale-1' },
+          where: { id: 'sale-1', companyId: 'tenant-100', status: 'COMPLETED' },
           data: expect.objectContaining({ status: 'VOIDED', voidReason: 'Salah input' }),
         }),
       );
@@ -304,6 +305,64 @@ describe('PrismaSaleRepository', () => {
         data: { stockQuantity: { increment: 2 } },
       });
       expect(result.status).toBe('VOIDED');
+    });
+
+    it('should reject forged underpayment on non-KASBON sales', async () => {
+      const item = SaleItem.create({
+        productId: 'prod-1',
+        quantity: 2,
+        priceAtSale: 20000,
+      });
+
+      const sale = Sale.create({
+        companyId: 'tenant-100',
+        customerId: null,
+        amount: 40000,
+        paymentMethod: PaymentMethod.CASH,
+        paidAmount: 1000,
+        changeAmount: 999999,
+        items: [item],
+      });
+
+      mockTx.product.findFirst.mockResolvedValue({
+        id: 'prod-1',
+        name: 'Kopi Tubruk',
+        price: '20000',
+        costPrice: '8000',
+        stockQuantity: 10,
+        companyId: 'tenant-100',
+      });
+      mockTx.product.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        TenantContext.run('tenant-100', async () => {
+          await repository.save(sale);
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockTx.sale.create).not.toHaveBeenCalled();
+    });
+
+    it('should reject concurrent double-void when status lock returns count 0', async () => {
+      mockTx.sale.findFirst.mockResolvedValue({
+        id: 'sale-1',
+        companyId: 'tenant-100',
+        customerId: null,
+        amount: '36000',
+        paidAmount: '36000',
+        paymentMethod: 'CASH',
+        status: 'COMPLETED',
+        date: new Date(),
+        items: [],
+        kasbonPayments: [],
+      });
+      mockTx.sale.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        TenantContext.run('tenant-100', async () => {
+          await repository.voidSale('sale-1', 'Double click');
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

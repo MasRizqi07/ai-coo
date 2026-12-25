@@ -16,9 +16,9 @@ export class ShiftsController {
   constructor(private readonly shiftsService: ShiftsService) {}
 
   @Get('current')
-  @ApiOperation({ summary: 'Get currently open cashier shift with real cash sales total' })
+  @ApiOperation({ summary: 'Get currently open cashier shift with real cash/non-cash Z-Report' })
   async getCurrent(@Req() req: AuthenticatedRequest) {
-    return this.shiftsService.getCurrentShift(req.user.companyId);
+    return this.shiftsService.getCurrentShift(req.user.companyId, req.user.sub);
   }
 
   @Get()
@@ -39,6 +39,6 @@ export class ShiftsController {
   @UsePipes(new ZodValidationPipe(closeShiftSchema))
   @ApiOperation({ summary: 'Close active shift and save Z-Report discrepancy to PostgreSQL' })
   async close(@Req() req: AuthenticatedRequest, @Body() dto: CloseShiftDto) {
-    return this.shiftsService.closeShift(req.user.companyId, dto);
+    return this.shiftsService.closeShift(req.user.companyId, req.user.sub, req.user.role, dto);
   }
 }

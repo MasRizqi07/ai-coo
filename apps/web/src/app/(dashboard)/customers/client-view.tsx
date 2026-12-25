@@ -1,573 +1,474 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { Edit3, MessageCircle, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Customer } from '@ai-coo/shared-types';
 import {
-  Search,
-  Plus,
-  Trash2,
-  Pencil,
-  MessageCircle,
-  Users,
-  Crown,
-  Star,
-  UserCheck,
-  Clock,
-} from 'lucide-react';
-
-import { Card } from '../../../components/ui/Card';
-import { Button } from '../../../components/ui/Button';
-import { Input } from '../../../components/ui/Input';
-import { Label } from '../../../components/ui/Label';
-import { Badge } from '../../../components/ui/Badge';
-import { Modal } from '../../../components/ui/Modal';
-import { EmptyState } from '../../../components/ui/EmptyState';
-import {
-  createCustomerAction,
-  updateCustomerAction,
-  deleteCustomerAction,
-} from '../../actions/customers';
-import {
+  cn,
   formatCurrency,
   formatDateIndonesian,
   formatPhoneNumberIndonesian,
 } from '../../../lib/utils';
+import { Card, CardContent } from '../../../components/ui/Card';
+import { Badge } from '../../../components/ui/Badge';
+import { Button, buttonVariants } from '../../../components/ui/Button';
+import { Input } from '../../../components/ui/Input';
+import { Label } from '../../../components/ui/Label';
+import { Modal } from '../../../components/ui/Modal';
+import { EmptyState } from '../../../components/ui/EmptyState';
+import {
+  createCustomerAction,
+  deleteCustomerAction,
+  updateCustomerAction,
+} from '../../actions/customers';
 import { toast } from 'sonner';
-import { Customer } from '@ai-coo/shared-types';
+
+interface CustomersClientViewProps {
+  initialCustomers: Customer[];
+  isOwner: boolean;
+  initialSearch?: string;
+}
+
+type CustomerFilter = 'ALL' | 'KASBON' | 'VIP';
 
 export default function CustomersClientView({
-  initialCustomers: customers,
-}: {
-  initialCustomers: Customer[];
-}) {
-  const [showAddModal, setShowAddModal] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
-  const [searchQuery, setSearchQuery] = React.useState('');
-  const [tierFilter, setTierFilter] = React.useState<'ALL' | 'VIP' | 'LOYAL' | 'REGULAR'>('ALL');
+  initialCustomers,
+  isOwner,
+  initialSearch = '',
+}: CustomersClientViewProps) {
+  const router = useRouter();
+  const [customers, setCustomers] = React.useState<Customer[]>(initialCustomers);
+  const [search, setSearch] = React.useState(initialSearch);
+  const [filter, setFilter] = React.useState<CustomerFilter>('ALL');
 
-  // Customer edit & deletion state
-  const [customerToEdit, setCustomerToEdit] = React.useState<Customer | null>(null);
-  const [editLoading, setEditLoading] = React.useState(false);
-  const [customerToDelete, setCustomerToDelete] = React.useState<Customer | null>(null);
-  const [deleteLoading, setDeleteLoading] = React.useState(false);
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<Customer | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<Customer | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
 
-  // VIP & Retention metrics
-  const vipCustomers = React.useMemo(
-    () => customers.filter((c) => Number(c.totalSpent || 0) >= 500000),
-    [customers],
-  );
+  React.useEffect(() => {
+    setCustomers(initialCustomers);
+  }, [initialCustomers]);
 
-  const followUpNeeded = React.useMemo(() => {
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const filtered = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
     return customers.filter((c) => {
-      if (!c.lastPurchaseAt) return true;
-      return new Date(c.lastPurchaseAt) < thirtyDaysAgo;
-    });
-  }, [customers]);
-
-  const getCustomerTier = (totalSpent: number) => {
-    if (totalSpent >= 500000) {
-      return {
-        label: 'VIP',
-        variant: 'vip' as const,
-        icon: Crown,
-      };
-    }
-    if (totalSpent >= 200000) {
-      return {
-        label: 'Loyal',
-        variant: 'loyal' as const,
-        icon: Star,
-      };
-    }
-    return {
-      label: 'Reguler',
-      variant: 'default' as const,
-      icon: UserCheck,
-    };
-  };
-
-  async function handleAddCustomer(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setLoading(true);
-    const form = e.currentTarget;
-    const formData = new FormData(form);
-
-    // Normalize phone number to Indonesian format (628...)
-    const rawPhone = (formData.get('phone') as string) || '';
-    if (rawPhone) {
-      formData.set('phone', formatPhoneNumberIndonesian(rawPhone));
-    }
-
-    const res = await createCustomerAction(formData);
-
-    if (res.success) {
-      toast.success('Pelanggan berhasil didaftarkan ke CRM!');
-      setShowAddModal(false);
-    } else {
-      toast.error(res.error || 'Gagal menambahkan pelanggan');
-    }
-    setLoading(false);
-  }
-
-  async function handleEditCustomer(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!customerToEdit) return;
-    setEditLoading(true);
-    const formData = new FormData(e.currentTarget);
-    const rawPhone = (formData.get('phone') as string) || '';
-    if (rawPhone) {
-      formData.set('phone', formatPhoneNumberIndonesian(rawPhone));
-    }
-    const res = await updateCustomerAction(customerToEdit.id, formData);
-    if (res.success) {
-      toast.success(`Data pelanggan "${customerToEdit.name}" berhasil diperbarui.`);
-      setCustomerToEdit(null);
-    } else {
-      toast.error(res.error || 'Gagal memperbarui pelanggan');
-    }
-    setEditLoading(false);
-  }
-
-  async function handleConfirmDelete() {
-    if (!customerToDelete) return;
-    setDeleteLoading(true);
-    const res = await deleteCustomerAction(customerToDelete.id);
-    if (res.success) {
-      toast.success(`Pelanggan "${customerToDelete.name}" berhasil dihapus.`);
-      setCustomerToDelete(null);
-    } else {
-      toast.error(res.error || 'Gagal menghapus pelanggan');
-    }
-    setDeleteLoading(false);
-  }
-
-  // Filtered customers
-  const filteredCustomers = React.useMemo(() => {
-    return customers.filter((c) => {
-      const q = searchQuery.toLowerCase();
-      const matchSearch =
+      if (filter === 'KASBON' && c.kasbonBalance <= 0) return false;
+      if (filter === 'VIP' && c.totalSpent < 2_000_000) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.includes(q)) ||
-        (c.email && c.email.toLowerCase().includes(q));
-
-      const spent = Number(c.totalSpent || 0);
-      let matchTier = true;
-      if (tierFilter === 'VIP') matchTier = spent >= 500000;
-      else if (tierFilter === 'LOYAL') matchTier = spent >= 200000 && spent < 500000;
-      else if (tierFilter === 'REGULAR') matchTier = spent < 200000;
-
-      return matchSearch && matchTier;
+        (c.phone && c.phone.toLowerCase().includes(q)) ||
+        (c.email && c.email.toLowerCase().includes(q))
+      );
     });
-  }, [customers, searchQuery, tierFilter]);
+  }, [customers, search, filter]);
+
+  const totalKasbon = customers.reduce((sum, c) => sum + (c.kasbonBalance || 0), 0);
+  const kasbonCount = customers.filter((c) => c.kasbonBalance > 0).length;
+  const vipCount = customers.filter((c) => c.totalSpent >= 2_000_000).length;
+
+  async function handleSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSubmitting(true);
+    const fd = new FormData(e.currentTarget);
+    const res = editing
+      ? await updateCustomerAction(editing.id, fd)
+      : await createCustomerAction(fd);
+    setSubmitting(false);
+
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menyimpan data pelanggan.');
+      return;
+    }
+
+    toast.success(editing ? 'Data pelanggan diperbarui.' : 'Pelanggan baru ditambahkan.');
+    setFormOpen(false);
+    setEditing(null);
+    router.refresh();
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    setSubmitting(true);
+    const res = await deleteCustomerAction(deleteTarget.id);
+    setSubmitting(false);
+
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menghapus pelanggan.');
+      return;
+    }
+
+    setCustomers((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+    toast.success(`Pelanggan ${deleteTarget.name} dihapus.`);
+    setDeleteTarget(null);
+    router.refresh();
+  }
+
+  function buildWaLink(c: Customer): string | null {
+    const phone = formatPhoneNumberIndonesian(c.phone);
+    if (!phone) return null;
+    const message =
+      c.kasbonBalance > 0
+        ? `Halo ${c.name}, kami ingin menginformasikan saldo kasbon saat ini sebesar ${formatCurrency(c.kasbonBalance)}. Terima kasih.`
+        : `Halo ${c.name}, terima kasih sudah menjadi pelanggan setia kami.`;
+    return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              Pelanggan & CRM Toko
-            </h2>
-            <span className="hidden sm:inline-flex rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300 border border-slate-700">
-              {customers.length} Kontak Terdata
-            </span>
-          </div>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Segmentasi pelanggan UMKM, lacak riwayat loyalitas belanja, dan kirim sapaan WhatsApp langsung.
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+            Pelanggan &amp; Buku Kasbon
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Kelola kontak langganan, pantau saldo piutang kasbon, dan kirim pengingat WhatsApp.
           </p>
         </div>
 
         <Button
           variant="primary"
-          size="sm"
-          onClick={() => setShowAddModal(true)}
-          className="gap-1.5 text-xs font-bold shadow-lg shadow-amber-500/20"
+          onClick={() => {
+            setEditing(null);
+            setFormOpen(true);
+          }}
         >
-          <Plus className="h-4 w-4" />
-          <span>+ Tambah Pelanggan</span>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Tambah Pelanggan</span>
         </Button>
       </div>
 
-      {/* 3 Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 bg-slate-900/40 border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Total Pelanggan
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Total Pelanggan Terdaftar</p>
+            <p className="mt-1 text-xl font-extrabold font-mono tabular-nums text-ink">
+              {customers.length} orang
             </p>
-            <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400">
-              <Users className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="text-2xl sm:text-3xl font-black text-white mt-2">
-            {customers.length}{' '}
-            <span className="text-xs font-normal text-slate-400">orang</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-1">Database pembeli aktif</p>
+          </CardContent>
         </Card>
-
-        <Card className="p-5 bg-slate-900/40 border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Pelanggan VIP
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Total Saldo Kasbon</p>
+            <p
+              className={cn(
+                'mt-1 text-xl font-extrabold font-mono tabular-nums',
+                totalKasbon > 0 ? 'text-danger' : 'text-success',
+              )}
+            >
+              {formatCurrency(totalKasbon)}
             </p>
-            <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400">
-              <Crown className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="text-2xl sm:text-3xl font-black text-purple-300 mt-2">
-            {vipCustomers.length}{' '}
-            <span className="text-xs font-normal text-slate-400">orang</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-1">Belanja akumulatif ≥ Rp 500.000</p>
+          </CardContent>
         </Card>
-
-        <Card className="p-5 bg-slate-900/40 border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Perlu Follow-up
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Pelanggan VIP (&ge; Rp 2 jt)</p>
+            <p className="mt-1 text-xl font-extrabold font-mono tabular-nums text-accent-text">
+              {vipCount} pelanggan
             </p>
-            <div className="p-2 rounded-xl bg-orange-500/10 text-orange-400">
-              <Clock className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="text-2xl sm:text-3xl font-black text-orange-300 mt-2">
-            {followUpNeeded.length}{' '}
-            <span className="text-xs font-normal text-slate-400">orang</span>
-          </p>
-          <p className="text-[11px] text-slate-400 mt-1">&gt;30 hari belum berkunjung</p>
+          </CardContent>
         </Card>
       </div>
 
-      {/* Filter Tabs & Search Bar */}
-      <Card className="p-4 bg-slate-900/60 border-slate-800 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Cari nama pelanggan, nomor WhatsApp, atau email..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 h-11 bg-slate-950/70 border-slate-800 text-xs sm:text-sm rounded-xl"
-            />
-          </div>
-
-          {/* Tier Filter Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {(
-              [
-                { id: 'ALL', label: 'Semua Tier' },
-                { id: 'VIP', label: 'VIP (≥500k)' },
-                { id: 'LOYAL', label: 'Loyal (≥200k)' },
-                { id: 'REGULAR', label: 'Reguler' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTierFilter(t.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  tierFilter === t.id
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                    : 'bg-slate-950/50 text-slate-400 hover:text-white border border-slate-800'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+            aria-hidden="true"
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama, nomor WhatsApp, atau email..."
+            className="pl-10"
+          />
         </div>
-      </Card>
 
-      {/* CRM Directory Table */}
-      <Card className="overflow-hidden rounded-3xl border-slate-800/80 bg-slate-900/40">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-[11px] font-bold text-slate-400 uppercase tracking-wider bg-slate-950/60 border-b border-slate-800">
-              <tr>
-                <th className="px-5 py-3.5">Nama Pelanggan</th>
-                <th className="px-5 py-3.5">Kontak & WhatsApp</th>
-                <th className="px-5 py-3.5">Tier CRM</th>
-                <th className="px-5 py-3.5">Total Belanja (LTV)</th>
-                <th className="px-5 py-3.5">Kunjungan Terakhir</th>
-                <th className="px-5 py-3.5 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {filteredCustomers.length === 0 ? (
+        <div className="inline-flex rounded-xl border border-line bg-surface p-1">
+          {(
+            [
+              { key: 'ALL', label: 'Semua' },
+              { key: 'KASBON', label: `Ada Kasbon (${kasbonCount})` },
+              { key: 'VIP', label: `VIP (${vipCount})` },
+            ] as Array<{ key: CustomerFilter; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              aria-pressed={filter === tab.key}
+              onClick={() => setFilter(tab.key)}
+              className={cn(
+                'min-h-[38px] rounded-lg px-3 text-xs font-semibold transition-colors',
+                filter === tab.key
+                  ? 'bg-accent text-accent-fg'
+                  : 'text-ink-secondary hover:text-ink',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="Belum ada pelanggan sesuai filter"
+          description="Tambahkan pelanggan langganan agar bisa memilih mereka saat transaksi kasbon dan mengirim struk WhatsApp."
+          actionLabel="Tambah Pelanggan"
+          onAction={() => {
+            setEditing(null);
+            setFormOpen(true);
+          }}
+        />
+      ) : (
+        <>
+          <div className="hidden md:block overflow-x-auto rounded-2xl border border-line bg-surface">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-line bg-elevated text-ink-muted">
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center">
-                    <EmptyState
-                      icon={Users}
-                      title="Tidak Ditemukan Data Pelanggan"
-                      description="Belum ada data pelanggan yang sesuai dengan pencarian atau filter tier."
-                      actionLabel={customers.length === 0 ? 'Tambah Pelanggan Baru' : 'Reset Filter'}
-                      onAction={() => {
-                        if (customers.length === 0) {
-                          setShowAddModal(true);
-                        } else {
-                          setTierFilter('ALL');
-                          setSearchQuery('');
-                        }
-                      }}
-                    />
-                  </td>
+                  <th className="px-4 py-3 font-semibold">Pelanggan</th>
+                  <th className="px-4 py-3 font-semibold">Kontak</th>
+                  <th className="px-4 py-3 font-semibold text-right">Total Belanja</th>
+                  <th className="px-4 py-3 font-semibold text-right">Saldo Kasbon</th>
+                  <th className="px-4 py-3 font-semibold">Belanja Terakhir</th>
+                  <th className="px-4 py-3 font-semibold text-right">Aksi</th>
                 </tr>
-              ) : (
-                filteredCustomers.map((c) => {
-                  const spent = Number(c.totalSpent || 0);
-                  const tier = getCustomerTier(spent);
-                  const cleanPhone = formatPhoneNumberIndonesian(c.phone);
-
-                  const waGreeting = encodeURIComponent(
-                    `Halo Kak ${c.name}! Terima kasih selalu menjadi bagian dari keluarga toko kami. Ada promo spesial untuk Anda hari ini!`,
-                  );
-
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filtered.map((c) => {
+                  const waHref = buildWaLink(c);
+                  const isVip = c.totalSpent >= 2_000_000;
+                  const isLoyal = !isVip && c.totalSpent >= 500_000;
                   return (
-                    <tr key={c.id} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="h-9 w-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center font-black text-amber-400 text-xs shrink-0">
-                            {c.name.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div>
-                            <p className="font-bold text-white text-xs sm:text-sm">{c.name}</p>
-                            <p className="text-[10px] text-slate-400 font-mono">
-                              ID: {c.id.slice(0, 8)}
-                            </p>
-                          </div>
+                    <tr key={c.id} className="hover:bg-elevated/60 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-ink">{c.name}</span>
+                          {isVip && <Badge variant="vip">VIP</Badge>}
+                          {isLoyal && <Badge variant="loyal">Loyal</Badge>}
                         </div>
+                        {c.address && <p className="text-[11px] text-ink-muted">{c.address}</p>}
                       </td>
-
-                      <td className="px-5 py-4 text-xs">
-                        {cleanPhone ? (
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-slate-300">{c.phone}</span>
+                      <td className="px-4 py-3 font-mono text-ink-secondary">
+                        <p>{c.phone || '-'}</p>
+                        {c.email && <p className="text-[11px] font-sans text-ink-muted">{c.email}</p>}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-ink">
+                        {formatCurrency(c.totalSpent)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
+                        {c.kasbonBalance > 0 ? (
+                          <span className="text-danger">{formatCurrency(c.kasbonBalance)}</span>
+                        ) : (
+                          <span className="text-ink-muted">Rp 0</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        {c.lastPurchaseAt
+                          ? formatDateIndonesian(c.lastPurchaseAt, {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : 'Belum ada'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {waHref && (
                             <a
-                              href={`https://wa.me/${cleanPhone}?text=${waGreeting}`}
+                              href={waHref}
                               target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-bold transition-colors"
+                              rel="noreferrer"
+                              className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                             >
-                              <MessageCircle className="h-3 w-3" />
-                              <span>Chat</span>
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.kasbonBalance > 0 ? 'Tagih WA' : 'WA'}</span>
                             </a>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">-</span>
-                        )}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <Badge variant={tier.variant}>{tier.label}</Badge>
-                      </td>
-
-                      <td className="px-5 py-4 font-black text-amber-400 text-xs sm:text-sm font-mono">
-                        {formatCurrency(spent)}
-                      </td>
-
-                      <td className="px-5 py-4 text-xs text-slate-300">
-                        {c.lastPurchaseAt ? (
-                          formatDateIndonesian(c.lastPurchaseAt)
-                        ) : (
-                          <span className="text-slate-400 italic">Belum Ada</span>
-                        )}
-                      </td>
-
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setCustomerToEdit(c)}
-                            className="p-2 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
-                            aria-label="Edit Pelanggan"
-                            title="Edit Pelanggan"
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditing(c);
+                              setFormOpen(true);
+                            }}
+                            aria-label={`Edit ${c.name}`}
                           >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCustomerToDelete(c)}
-                            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                            aria-label="Hapus Pelanggan"
-                            title="Hapus Pelanggan"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Button>
+                          {isOwner && (
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={c.kasbonBalance > 0}
+                              title={
+                                c.kasbonBalance > 0
+                                  ? 'Lunasi kasbon sebelum menghapus pelanggan'
+                                  : `Hapus ${c.name}`
+                              }
+                              onClick={() => setDeleteTarget(c)}
+                              aria-label={`Hapus ${c.name}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                })}
+              </tbody>
+            </table>
+          </div>
 
-      {/* Add Customer Modal */}
+          <div className="md:hidden space-y-3">
+            {filtered.map((c) => {
+              const waHref = buildWaLink(c);
+              return (
+                <Card key={c.id}>
+                  <CardContent className="p-4 space-y-3 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-ink">{c.name}</p>
+                        <p className="font-mono text-ink-muted">{c.phone || 'Tanpa nomor WA'}</p>
+                      </div>
+                      {c.kasbonBalance > 0 && (
+                        <Badge variant="destructive">
+                          Kasbon {formatCurrency(c.kasbonBalance)}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex justify-between text-ink-secondary">
+                      <span>Total Belanja</span>
+                      <span className="font-mono font-bold text-ink tabular-nums">
+                        {formatCurrency(c.totalSpent)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-line">
+                      {waHref && (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={buttonVariants({ variant: 'primary', size: 'sm' })}
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{c.kasbonBalance > 0 ? 'Tagih via WA' : 'Sapa WA'}</span>
+                        </a>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditing(c);
+                          setFormOpen(true);
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       <Modal
-        isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Daftarkan Pelanggan Baru"
-        description="Lengkapi kontak pelanggan untuk membangun basis data CRM dan mengirimkan struk via WhatsApp."
-        maxWidth="md"
+        isOpen={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditing(null);
+        }}
+        title={editing ? `Edit ${editing.name}` : 'Tambah Pelanggan Baru'}
       >
-        <form onSubmit={handleAddCustomer} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="name" required>
-              Nama Lengkap Pelanggan
+            <Label htmlFor="cust-name" required>
+              Nama Lengkap
             </Label>
             <Input
-              id="name"
+              id="cust-name"
               name="name"
-              placeholder="Contoh: Pak Bambang Pamungkas"
+              defaultValue={editing?.name || ''}
+              placeholder="Contoh: Pak Hendra"
               required
-              autoFocus
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="phone">Nomor WhatsApp (Indonesia)</Label>
-              <Input
-                id="phone"
-                name="phone"
-                placeholder="08123456789 (Otomatis +62)"
-                helperText="Otomatis diubah menjadi format 628..."
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="email">Alamat Email (Opsional)</Label>
-              <Input id="email" name="email" type="email" placeholder="bambang@gmail.com" />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cust-phone">Nomor WhatsApp</Label>
+            <Input
+              id="cust-phone"
+              name="phone"
+              type="tel"
+              defaultValue={editing?.phone || ''}
+              placeholder="081234567890"
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="address">Alamat / Keterangan Meja (Opsional)</Label>
-            <Input id="address" name="address" placeholder="Contoh: Meja 4 / Komplek Melati Blok C-2" />
+            <Label htmlFor="cust-email">Email (Opsional)</Label>
+            <Input
+              id="cust-email"
+              name="email"
+              type="email"
+              defaultValue={editing?.email || ''}
+              placeholder="pelanggan@email.com"
+            />
           </div>
 
-          <div className="flex gap-2 pt-3 border-t border-slate-800">
+          <div className="space-y-1.5">
+            <Label htmlFor="cust-address">Alamat (Opsional)</Label>
+            <Input
+              id="cust-address"
+              name="address"
+              defaultValue={editing?.address || ''}
+              placeholder="Jl. Raya No. 8"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-line">
             <Button
               type="button"
-              variant="outline"
-              onClick={() => setShowAddModal(false)}
-              disabled={loading}
-              className="flex-1"
+              variant="ghost"
+              onClick={() => {
+                setFormOpen(false);
+                setEditing(null);
+              }}
             >
               Batal
             </Button>
-            <Button type="submit" variant="primary" loading={loading} className="flex-2 font-bold">
-              Simpan Pelanggan
+            <Button type="submit" variant="primary" loading={submitting}>
+              {editing ? 'Simpan Perubahan' : 'Simpan Pelanggan'}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Edit Customer Modal */}
       <Modal
-        isOpen={Boolean(customerToEdit)}
-        onClose={() => setCustomerToEdit(null)}
-        title="Edit Data Pelanggan"
-        description="Perbarui nama, nomor WhatsApp, email, atau alamat pelanggan."
-        maxWidth="md"
-      >
-        {customerToEdit && (
-          <form onSubmit={handleEditCustomer} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-cust-name" required>
-                Nama Lengkap Pelanggan
-              </Label>
-              <Input
-                id="edit-cust-name"
-                name="name"
-                defaultValue={customerToEdit.name}
-                required
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-cust-phone">Nomor WhatsApp</Label>
-                <Input
-                  id="edit-cust-phone"
-                  name="phone"
-                  defaultValue={customerToEdit.phone || ''}
-                  placeholder="08123456789"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-cust-email">Email</Label>
-                <Input
-                  id="edit-cust-email"
-                  name="email"
-                  type="email"
-                  defaultValue={customerToEdit.email || ''}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-cust-address">Alamat / Keterangan</Label>
-              <Input
-                id="edit-cust-address"
-                name="address"
-                defaultValue={customerToEdit.address || ''}
-              />
-            </div>
-
-            <div className="flex gap-2 pt-3 border-t border-slate-800">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCustomerToEdit(null)}
-                disabled={editLoading}
-                className="flex-1"
-              >
-                Batal
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={editLoading}
-                className="flex-2 font-bold"
-              >
-                Simpan Perubahan
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Delete Confirmation Modal */}
-      <Modal
-        isOpen={Boolean(customerToDelete)}
-        onClose={() => setCustomerToDelete(null)}
-        title="Hapus Pelanggan"
-        description={`Apakah Anda yakin ingin menghapus data pelanggan "${customerToDelete?.name}"? Transaksi lama tetap tersimpan tetapi profil CRM akan dihapus.`}
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
         maxWidth="sm"
+        title="Hapus Pelanggan"
+        description={
+          deleteTarget
+            ? `Hapus "${deleteTarget.name}" dari daftar pelanggan aktif? Transaksi lama tetap tersimpan.`
+            : undefined
+        }
       >
-        <div className="flex gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setCustomerToDelete(null)}
-            disabled={deleteLoading}
-            className="flex-1"
-          >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
             Batal
           </Button>
-          <Button
-            type="button"
-            variant="danger"
-            loading={deleteLoading}
-            onClick={handleConfirmDelete}
-            className="flex-2 font-bold"
-          >
-            Ya, Hapus
+          <Button variant="danger" loading={submitting} onClick={handleDelete}>
+            Hapus
           </Button>
         </div>
       </Modal>

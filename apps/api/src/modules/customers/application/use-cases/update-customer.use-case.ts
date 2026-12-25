@@ -20,6 +20,17 @@ export class UpdateCustomerUseCase {
   ) {}
 
   async execute(command: UpdateCustomerCommand): Promise<Customer> {
+    if (this.customerRepository.updateDetailsAtomic) {
+      const updated = await this.customerRepository.updateDetailsAtomic(
+        command.customerId,
+        command.dto,
+      );
+      if (!updated) {
+        throw new NotFoundException(`Pelanggan ${command.customerId} tidak ditemukan`);
+      }
+      return updated;
+    }
+
     const customer = await this.customerRepository.findById(command.customerId);
     if (!customer) {
       throw new NotFoundException(`Customer ${command.customerId} not found`);

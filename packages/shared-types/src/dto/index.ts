@@ -1,4 +1,11 @@
-import { BusinessType, PaymentMethod } from '../enums';
+import {
+  ActionExecutionStatus,
+  BusinessType,
+  ExpenseCategory,
+  InventoryMovementType,
+  PaymentMethod,
+  Role,
+} from '../enums';
 
 export * from './auth.dto';
 
@@ -19,6 +26,8 @@ export interface UpdateCustomerDto {
 export interface CreateProductDto {
   name: string;
   sku?: string;
+  barcode?: string;
+  unit?: string;
   category?: string;
   price: number;
   costPrice?: number;
@@ -29,6 +38,8 @@ export interface CreateProductDto {
 export interface UpdateProductDto {
   name?: string;
   sku?: string;
+  barcode?: string;
+  unit?: string;
   category?: string;
   price?: number;
   costPrice?: number | null;
@@ -37,6 +48,14 @@ export interface UpdateProductDto {
 
 export interface RestockProductDto {
   quantity: number;
+  unitCost?: number;
+  notes?: string;
+}
+
+export interface AdjustStockDto {
+  newQuantity: number;
+  type: InventoryMovementType.ADJUSTMENT | InventoryMovementType.STOCK_OPNAME;
+  notes: string;
 }
 
 export interface CreateSaleDto {
@@ -44,7 +63,8 @@ export interface CreateSaleDto {
   paymentMethod?: PaymentMethod;
   paidAmount?: number;
   changeAmount?: number;
-  dueDate?: string;
+  discountAmount?: number;
+  dueDate?: string | null;
   notes?: string;
   items: Array<{
     productId: string;
@@ -58,7 +78,7 @@ export interface VoidSaleDto {
 
 export interface SettleKasbonDto {
   amount: number;
-  paymentMethod?: PaymentMethod;
+  paymentMethod?: PaymentMethod.CASH | PaymentMethod.QRIS | PaymentMethod.TRANSFER;
   notes?: string;
 }
 
@@ -72,9 +92,43 @@ export interface CloseShiftDto {
   notes?: string;
 }
 
+export interface CreateExpenseDto {
+  category: ExpenseCategory;
+  amount: number;
+  paymentMethod?: PaymentMethod.CASH | PaymentMethod.QRIS | PaymentMethod.TRANSFER;
+  description: string;
+  occurredAt?: string;
+}
+
+export interface CreateTeamMemberDto {
+  name: string;
+  email: string;
+  password: string;
+  role?: Role;
+}
+
+export interface UpdateTeamMemberDto {
+  name?: string;
+  role?: Role;
+  isActive?: boolean;
+}
+
+export interface ResetTeamPasswordDto {
+  newPassword: string;
+}
+
+export interface UpdateInsightActionStatusDto {
+  status: ActionExecutionStatus;
+  notes?: string;
+}
+
 export interface UpdateCompanyDto {
   name?: string;
   businessType?: BusinessType;
   phone?: string;
   address?: string;
+  receiptFooter?: string;
+  taxRatePct?: number;
+  defaultLowStockLevel?: number;
+  defaultKasbonLimit?: number | null;
 }

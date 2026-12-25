@@ -35,7 +35,7 @@ export class AiInsightsProcessor extends WorkerHost implements OnApplicationBoot
         }
       });
     } catch {
-      // Worker not initialized or offline
+      // Worker not initialized
     }
   }
 
@@ -50,7 +50,6 @@ export class AiInsightsProcessor extends WorkerHost implements OnApplicationBoot
         return;
       }
 
-      // Fan out one isolated job per company with exponential backoff retry
       await this.insightsQueue.addBulk(
         companies.map((company) => ({
           name: 'generate-company-insight',
@@ -72,7 +71,8 @@ export class AiInsightsProcessor extends WorkerHost implements OnApplicationBoot
       this.logger.log(
         `Generating insight for company: ${job.data.companyName || job.data.companyId}`,
       );
-      await this.generateInsightsUseCase.execute(job.data.companyId);
+      // Rethrows transient errors so BullMQ exponential backoff retries actually run
+      await this.generateInsightsUseCase.executeForWorker(job.data.companyId);
     }
   }
 }

@@ -1,772 +1,873 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  Search,
-  Plus,
+  ArrowDownUp,
+  ClipboardList,
+  Edit3,
   Package,
+  PackagePlus,
+  Plus,
+  Search,
   Trash2,
-  Pencil,
-  RefreshCw,
-  Boxes,
-  FileSpreadsheet,
 } from 'lucide-react';
-
-import { Card } from '../../../components/ui/Card';
+import {
+  InventoryMovementRecord,
+  InventoryMovementType,
+  Product,
+} from '@ai-coo/shared-types';
+import { cn, formatCurrency, formatDateTimeIndonesian } from '../../../lib/utils';
+import { Card, CardContent } from '../../../components/ui/Card';
+import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Label } from '../../../components/ui/Label';
-import { Badge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/ui/Modal';
+import { Drawer } from '../../../components/ui/Drawer';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import {
+  adjustStockAction,
   createProductAction,
-  updateProductAction,
-  restockProductAction,
   deleteProductAction,
+  getProductMovementsAction,
+  restockProductAction,
+  updateProductAction,
 } from '../../actions/products';
-import { formatCurrency } from '../../../lib/utils';
 import { toast } from 'sonner';
-import { Product } from '@ai-coo/shared-types';
 
-type StockStatusFilter = 'ALL' | 'CRITICAL' | 'LOW' | 'SAFE';
+interface ProductsClientViewProps {
+  initialProducts: Product[];
+  isOwner: boolean;
+  initialSearch?: string;
+  initialRestockId?: string;
+}
+
+type StockFilter = 'ALL' | 'LOW' | 'OUT';
+
+const MOVEMENT_LABELS: Record<string, string> = {
+  SALE: 'Penjualan POS',
+  VOID_RESTORE: 'Pengembalian Void',
+  RESTOCK: 'Restok Masuk',
+  ADJUSTMENT: 'Koreksi Stok',
+  STOCK_OPNAME: 'Stok Opname',
+};
 
 export default function ProductsClientView({
-  initialProducts: products,
-}: {
-  initialProducts: Product[];
-}) {
-  const [showAddModal, setShowAddModal] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
-  const [searchQuery, setSearchQuery] = React.useState('');
-  const [selectedCategory, setSelectedCategory] = React.useState('Semua');
-  const [statusFilter, setStatusFilter] = React.useState<StockStatusFilter>('ALL');
+  initialProducts,
+  isOwner,
+  initialSearch = '',
+  initialRestockId = '',
+}: ProductsClientViewProps) {
+  const router = useRouter();
+  const [products, setProducts] = React.useState<Product[]>(initialProducts);
+  const [search, setSearch] = React.useState(initialSearch);
+  const [stockFilter, setStockFilter] = React.useState<StockFilter>('ALL');
 
-  // Quick Restock Modal State
-  const [restockProduct, setRestockProduct] = React.useState<Product | null>(null);
-  const [restockQty, setRestockQty] = React.useState<number>(10);
-  const [restockLoading, setRestockLoading] = React.useState(false);
+  const [formModalOpen, setFormModalOpen] = React.useState(false);
+  const [editingProduct, setEditingProduct] = React.useState<Product | null>(null);
 
-  // Edit Product Modal State
-  const [productToEdit, setProductToEdit] = React.useState<Product | null>(null);
-  const [editLoading, setEditLoading] = React.useState(false);
+  const [restockTarget, setRestockTarget] = React.useState<Product | null>(() => {
+    if (!initialRestockId || !isOwner) return null;
+    return initialProducts.find((p) => p.id === initialRestockId) || null;
+  });
+  const [restockQty, setRestockQty] = React.useState('10');
 
-  // Delete Confirmation Modal State
-  const [productToDelete, setProductToDelete] = React.useState<Product | null>(null);
-  const [deleteLoading, setDeleteLoading] = React.useState(false);
+  const [adjustTarget, setAdjustTarget] = React.useState<Product | null>(null);
+  const [adjustType, setAdjustType] = React.useState<
+    InventoryMovementType.STOCK_OPNAME | InventoryMovementType.ADJUSTMENT
+  >(InventoryMovementType.STOCK_OPNAME);
+  const [adjustNewQty, setAdjustNewQty] = React.useState('');
+  const [adjustNotes, setAdjustNotes] = React.useState('');
 
-  // Categories extraction
-  const categories = React.useMemo(() => {
-    return ['Semua', ...Array.from(new Set(products.map((p) => p.category || 'Umum')))];
-  }, [products]);
+  const [ledgerProduct, setLedgerProduct] = React.useState<Product | null>(null);
+  const [movements, setMovements] = React.useState<InventoryMovementRecord[]>([]);
+  const [loadingLedger, setLoadingLedger] = React.useState(false);
 
-  // Counts for tabs
-  const criticalCount = products.filter((p) => p.stockQuantity <= 5).length;
-  const lowCount = products.filter((p) => p.stockQuantity > 5 && p.stockQuantity <= (p.minStockLevel || 10)).length;
-  const safeCount = products.filter((p) => p.stockQuantity > (p.minStockLevel || 10)).length;
+  const [deleteTarget, setDeleteTarget] = React.useState<Product | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
 
-  const getStockBadge = (stock: number, minLevel: number = 10) => {
-    if (stock <= 5) {
+  React.useEffect(() => {
+    setProducts(initialProducts);
+  }, [initialProducts]);
+
+  const filteredProducts = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      const min = p.minStockLevel ?? 10;
+      if (stockFilter === 'OUT' && p.stockQuantity > 0) return false;
+      if (stockFilter === 'LOW' && p.stockQuantity > min) return false;
+      if (!q) return true;
       return (
-        <Badge variant="destructive" dot pulsing>
-          Kritis ({stock})
-        </Badge>
+        p.name.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q))
       );
-    }
-    if (stock <= minLevel) {
-      return (
-        <Badge variant="warning" dot>
-          Menipis ({stock})
-        </Badge>
-      );
-    }
-    return (
-      <Badge variant="success" dot>
-        Aman ({stock})
-      </Badge>
-    );
-  };
+    });
+  }, [products, search, stockFilter]);
 
-  async function handleAddProduct(e: React.FormEvent<HTMLFormElement>) {
+  const lowStockCount = products.filter((p) => p.stockQuantity <= (p.minStockLevel ?? 10)).length;
+  const totalInventoryValue = products.reduce(
+    (sum, p) => sum + (p.costPrice ?? p.price) * Math.max(0, p.stockQuantity),
+    0,
+  );
+
+  async function handleSaveProduct(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
-    const formData = new FormData(e.currentTarget);
-    const res = await createProductAction(formData);
+    setSubmitting(true);
+    const fd = new FormData(e.currentTarget);
 
-    if (res.success) {
-      toast.success('Produk baru berhasil ditambahkan ke inventaris!');
-      setShowAddModal(false);
-    } else {
-      toast.error(res.error || 'Gagal menambahkan produk');
-    }
-    setLoading(false);
-  }
+    const res = editingProduct
+      ? await updateProductAction(editingProduct.id, fd)
+      : await createProductAction(fd);
 
-  async function handleConfirmRestock(e: React.FormEvent) {
-    e.preventDefault();
-    if (!restockProduct || restockQty <= 0) return;
-
-    setRestockLoading(true);
-    const res = await restockProductAction(restockProduct.id, restockQty);
-    if (res.success) {
-      toast.success(
-        `Berhasil menambah +${restockQty} unit ke stok ${restockProduct.name}!`,
-      );
-      setRestockProduct(null);
-      setRestockQty(10);
-    } else {
-      toast.error(res.error || 'Gagal menambah stok produk');
-    }
-    setRestockLoading(false);
-  }
-
-  async function handleEditProduct(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!productToEdit) return;
-    setEditLoading(true);
-    const formData = new FormData(e.currentTarget);
-    const res = await updateProductAction(productToEdit.id, formData);
-    if (res.success) {
-      toast.success(`Produk "${productToEdit.name}" berhasil diperbarui!`);
-      setProductToEdit(null);
-    } else {
-      toast.error(res.error || 'Gagal memperbarui produk');
-    }
-    setEditLoading(false);
-  }
-
-  async function handleConfirmDelete() {
-    if (!productToDelete) return;
-    setDeleteLoading(true);
-    const res = await deleteProductAction(productToDelete.id);
-    if (res.success) {
-      toast.success(`Produk "${productToDelete.name}" berhasil dihapus.`);
-      setProductToDelete(null);
-    } else {
-      toast.error(res.error || 'Gagal menghapus produk');
-    }
-    setDeleteLoading(false);
-  }
-
-  // Quick CSV export
-  function handleExportCsv() {
-    if (products.length === 0) {
-      toast.error('Tidak ada produk untuk diekspor');
+    setSubmitting(false);
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menyimpan produk.');
       return;
     }
 
-    const headers = ['SKU', 'Nama Produk', 'Kategori', 'Harga Jual (IDR)', 'Stok Saat Ini', 'Ambang Batas Min', 'Status'];
-    const rows = products.map((p) => {
-      const minLevel = p.minStockLevel || 10;
-      const statusStr = p.stockQuantity <= 5 ? 'Kritis' : p.stockQuantity <= minLevel ? 'Menipis' : 'Aman';
-      return [
-        p.sku || `SKU-${p.id.slice(0, 6)}`,
-        `"${p.name}"`,
-        `"${p.category || 'Umum'}"`,
-        p.price,
-        p.stockQuantity,
-        minLevel,
-        statusStr,
-      ];
-    });
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Katalog_Inventaris_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Katalog produk berhasil diekspor ke CSV!');
+    toast.success(editingProduct ? 'Produk berhasil diperbarui.' : 'Produk baru ditambahkan.');
+    setFormModalOpen(false);
+    setEditingProduct(null);
+    router.refresh();
   }
 
-  // Filtered products list
-  const filteredProducts = React.useMemo(() => {
-    return products.filter((p) => {
-      const q = searchQuery.toLowerCase();
-      const matchesSearch =
-        p.name.toLowerCase().includes(q) ||
-        (p.sku && p.sku.toLowerCase().includes(q)) ||
-        (p.category && p.category.toLowerCase().includes(q));
+  async function handleRestock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restockTarget) return;
+    const qty = Number(restockQty);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      toast.error('Jumlah restok harus bilangan bulat positif.');
+      return;
+    }
 
-      const matchesCategory =
-        selectedCategory === 'Semua' || (p.category || 'Umum') === selectedCategory;
+    setSubmitting(true);
+    const res = await restockProductAction(restockTarget.id, qty);
+    setSubmitting(false);
 
-      const minLevel = p.minStockLevel || 10;
-      let matchesStatus = true;
-      if (statusFilter === 'CRITICAL') matchesStatus = p.stockQuantity <= 5;
-      else if (statusFilter === 'LOW') matchesStatus = p.stockQuantity > 5 && p.stockQuantity <= minLevel;
-      else if (statusFilter === 'SAFE') matchesStatus = p.stockQuantity > minLevel;
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menambah stok.');
+      return;
+    }
 
-      return matchesSearch && matchesCategory && matchesStatus;
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === restockTarget.id ? { ...p, stockQuantity: p.stockQuantity + qty } : p,
+      ),
+    );
+    toast.success(`Stok ${restockTarget.name} ditambah +${qty}.`);
+    setRestockTarget(null);
+    setRestockQty('10');
+    router.refresh();
+  }
+
+  async function handleAdjustStock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adjustTarget) return;
+    const newQuantity = Number(adjustNewQty);
+    if (!Number.isInteger(newQuantity) || newQuantity < 0) {
+      toast.error('Masukkan jumlah stok fisik >= 0.');
+      return;
+    }
+    if (adjustNotes.trim().length < 3) {
+      toast.error('Catatan audit minimal 3 karakter.');
+      return;
+    }
+
+    setSubmitting(true);
+    const res = await adjustStockAction(adjustTarget.id, {
+      newQuantity,
+      type: adjustType,
+      notes: adjustNotes.trim(),
     });
-  }, [products, searchQuery, selectedCategory, statusFilter]);
+    setSubmitting(false);
+
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menyesuaikan stok.');
+      return;
+    }
+
+    setProducts((prev) =>
+      prev.map((p) => (p.id === adjustTarget.id ? { ...p, stockQuantity: newQuantity } : p)),
+    );
+    toast.success(`Penyesuaian stok ${adjustTarget.name} tersimpan.`);
+    setAdjustTarget(null);
+    setAdjustNewQty('');
+    setAdjustNotes('');
+    router.refresh();
+  }
+
+  async function handleOpenLedger(product: Product) {
+    setLedgerProduct(product);
+    setMovements([]);
+    setLoadingLedger(true);
+    const res = await getProductMovementsAction(product.id);
+    setLoadingLedger(false);
+    if (res.success) {
+      setMovements(res.movements);
+    } else {
+      toast.error(res.error || 'Gagal memuat riwayat stok.');
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    setSubmitting(true);
+    const res = await deleteProductAction(deleteTarget.id);
+    setSubmitting(false);
+
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menghapus produk.');
+      return;
+    }
+
+    setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+    toast.success(`Produk ${deleteTarget.name} dihapus.`);
+    setDeleteTarget(null);
+    router.refresh();
+  }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              Inventaris & Manajemen Produk
-            </h2>
-            <span className="hidden sm:inline-flex rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300 border border-slate-700">
-              {products.length} SKU Aktif
-            </span>
-          </div>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Pantau stok fisik secara real-time, lakukan restock satu-klik, dan atur ambang batas peringatan AI.
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+            Produk &amp; Manajemen Stok
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Pantau harga jual, margin HPP, batas stok minimum, opname, dan kartu mutasi barang.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleExportCsv} className="gap-2 text-xs">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-400" />
-            <span>Ekspor CSV</span>
-          </Button>
-
+        {isOwner && (
           <Button
             variant="primary"
-            size="sm"
-            onClick={() => setShowAddModal(true)}
-            className="gap-1.5 text-xs font-bold shadow-lg shadow-amber-500/20"
+            onClick={() => {
+              setEditingProduct(null);
+              setFormModalOpen(true);
+            }}
           >
-            <Plus className="h-4 w-4" />
-            <span>+ Tambah Produk Baru</span>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Tambah Produk</span>
           </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Total Produk Aktif</p>
+            <p className="mt-1 text-xl font-extrabold font-mono tabular-nums text-ink">
+              {products.length} SKU
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Stok Menipis / Habis</p>
+            <p
+              className={cn(
+                'mt-1 text-xl font-extrabold font-mono tabular-nums',
+                lowStockCount > 0 ? 'text-danger' : 'text-success',
+              )}
+            >
+              {lowStockCount} produk
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs font-semibold text-ink-muted">Estimasi Nilai Inventaris</p>
+            <p className="mt-1 text-xl font-extrabold font-mono tabular-nums text-ink">
+              {formatCurrency(totalInventoryValue)}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-ink-muted"
+            aria-hidden="true"
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama produk, SKU, barcode, atau kategori..."
+            className="pl-10"
+          />
+        </div>
+        <div className="inline-flex rounded-xl border border-line bg-surface p-1">
+          {(
+            [
+              { key: 'ALL', label: 'Semua' },
+              { key: 'LOW', label: `Menipis (${lowStockCount})` },
+              { key: 'OUT', label: 'Habis' },
+            ] as Array<{ key: StockFilter; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              aria-pressed={stockFilter === tab.key}
+              onClick={() => setStockFilter(tab.key)}
+              className={cn(
+                'min-h-[38px] rounded-lg px-3 text-xs font-semibold transition-colors',
+                stockFilter === tab.key
+                  ? 'bg-accent text-accent-fg'
+                  : 'text-ink-secondary hover:text-ink',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Filter Tabs Bar (Semua, Kritis, Menipis, Aman) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('ALL')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer select-none flex items-center gap-2 ${
-            statusFilter === 'ALL'
-              ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-              : 'bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
-          }`}
-        >
-          <span>Semua Produk</span>
-          <span className="px-1.5 py-0.2 rounded-md bg-slate-950/40 text-[10px]">
-            {products.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('CRITICAL')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer select-none flex items-center gap-2 ${
-            statusFilter === 'CRITICAL'
-              ? 'bg-red-500 text-white shadow-md shadow-red-500/20'
-              : 'bg-slate-900/60 border border-slate-800 text-red-400 hover:border-red-500/40'
-          }`}
-        >
-          <span className="flex h-2 w-2 rounded-full bg-red-400 animate-pulse" />
-          <span>Kritis (≤5)</span>
-          <span className="px-1.5 py-0.2 rounded-md bg-red-500/20 text-[10px]">
-            {criticalCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('LOW')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer select-none flex items-center gap-2 ${
-            statusFilter === 'LOW'
-              ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-              : 'bg-slate-900/60 border border-slate-800 text-amber-400 hover:border-amber-500/40'
-          }`}
-        >
-          <span>Menipis</span>
-          <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-[10px]">
-            {lowCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter('SAFE')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer select-none flex items-center gap-2 ${
-            statusFilter === 'SAFE'
-              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-              : 'bg-slate-900/60 border border-slate-800 text-emerald-400 hover:border-emerald-500/40'
-          }`}
-        >
-          <span>Stok Aman</span>
-          <span className="px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-[10px]">
-            {safeCount}
-          </span>
-        </button>
-      </div>
-
-      {/* Search & Category Filter Controls */}
-      <Card className="p-4 bg-slate-900/60 border-slate-800">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Cari nama produk, SKU, atau kategori..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 h-11 bg-slate-950/70 border-slate-800 text-xs sm:text-sm rounded-xl"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-slate-800 text-white border border-slate-700 font-bold'
-                    : 'bg-slate-950/50 text-slate-400 hover:text-white border border-slate-800'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Card>
-
-      {/* Inventory Catalog Table */}
-      <Card className="overflow-hidden rounded-3xl border-slate-800/80 bg-slate-900/40">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-[11px] font-bold text-slate-400 uppercase tracking-wider bg-slate-950/60 border-b border-slate-800">
-              <tr>
-                <th className="px-5 py-3.5">Produk & SKU</th>
-                <th className="px-5 py-3.5">Kategori</th>
-                <th className="px-5 py-3.5">Harga Jual</th>
-                <th className="px-5 py-3.5">Sisa Stok</th>
-                <th className="px-5 py-3.5">Batas Min</th>
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Aksi Cepat</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {filteredProducts.length === 0 ? (
+      {filteredProducts.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title="Belum ada produk sesuai filter"
+          description={
+            isOwner
+              ? 'Tambahkan produk pertama Anda untuk mulai berjualan di Kasir POS.'
+              : 'Tidak ada produk yang cocok dengan kata kunci pencarian Anda.'
+          }
+          actionLabel={isOwner ? 'Tambah Produk Baru' : undefined}
+          onAction={
+            isOwner
+              ? () => {
+                  setEditingProduct(null);
+                  setFormModalOpen(true);
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <>
+          <div className="hidden md:block overflow-x-auto rounded-2xl border border-line bg-surface">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-line bg-elevated text-ink-muted">
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center">
-                    <EmptyState
-                      icon={Package}
-                      title="Tidak Ada Produk Ditemukan"
-                      description="Tidak ada data produk yang cocok dengan kriteria filter saat ini."
-                      actionLabel={products.length === 0 ? 'Tambah Produk Pertama' : 'Reset Filter'}
-                      onAction={() => {
-                        if (products.length === 0) {
-                          setShowAddModal(true);
-                        } else {
-                          setSelectedCategory('Semua');
-                          setStatusFilter('ALL');
-                          setSearchQuery('');
-                        }
-                      }}
-                    />
-                  </td>
+                  <th className="px-4 py-3 font-semibold">Produk &amp; SKU</th>
+                  <th className="px-4 py-3 font-semibold">Kategori</th>
+                  <th className="px-4 py-3 font-semibold text-right">Harga Jual</th>
+                  <th className="px-4 py-3 font-semibold text-right">HPP / Margin</th>
+                  <th className="px-4 py-3 font-semibold text-right">Stok</th>
+                  <th className="px-4 py-3 font-semibold text-right">Aksi</th>
                 </tr>
-              ) : (
-                filteredProducts.map((p) => {
-                  const minLevel = p.minStockLevel || 10;
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filteredProducts.map((p) => {
+                  const isOut = p.stockQuantity <= 0;
+                  const isLow = !isOut && p.stockQuantity <= (p.minStockLevel ?? 10);
+                  const marginPct =
+                    p.costPrice && p.price > 0
+                      ? Math.round(((p.price - p.costPrice) / p.price) * 100)
+                      : null;
+
                   return (
-                    <tr key={p.id} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="h-9 w-9 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-slate-400 shrink-0">
-                            <Boxes className="h-4.5 w-4.5 text-amber-400/80" />
-                          </div>
-                          <div>
-                            <p className="font-bold text-white text-xs sm:text-sm">{p.name}</p>
-                            <p className="text-[10px] font-mono text-slate-400">
-                              {p.sku || `SKU-${p.id.slice(0, 6)}`}
-                            </p>
-                          </div>
-                        </div>
+                    <tr key={p.id} className="hover:bg-elevated/60 transition-colors">
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-ink">{p.name}</p>
+                        <p className="text-[11px] font-mono text-ink-muted">
+                          {p.sku || 'Tanpa SKU'}
+                          {p.barcode ? ` | ${p.barcode}` : ''}
+                        </p>
                       </td>
-                      <td className="px-5 py-4 text-xs font-semibold text-slate-300">
-                        <span className="bg-slate-800/60 px-2 py-0.5 rounded text-[11px] border border-slate-700/60">
-                          {p.category || 'Umum'}
-                        </span>
+                      <td className="px-4 py-3">
+                        <Badge variant="outline">{p.category || 'Umum'}</Badge>
                       </td>
-                      <td className="px-5 py-4 font-black text-amber-400 text-xs sm:text-sm font-mono">
+                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-ink">
                         {formatCurrency(p.price)}
                       </td>
-                      <td className="px-5 py-4 font-bold text-white font-mono text-sm">
-                        {p.stockQuantity}{' '}
-                        <span className="text-[10px] font-normal text-slate-400">unit</span>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
+                        {p.costPrice ? (
+                          <div>
+                            <p>{formatCurrency(p.costPrice)}</p>
+                            {marginPct !== null && (
+                              <p
+                                className={cn(
+                                  'text-[11px] font-semibold',
+                                  marginPct < 0 ? 'text-danger' : 'text-success',
+                                )}
+                              >
+                                Margin {marginPct}%
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-ink-muted">-</span>
+                        )}
                       </td>
-                      <td className="px-5 py-4 text-xs text-slate-400 font-mono">
-                        {minLevel} unit
+                      <td className="px-4 py-3 text-right">
+                        <Badge variant={isOut ? 'destructive' : isLow ? 'warning' : 'success'}>
+                          {p.stockQuantity} {p.unit || 'pcs'}
+                        </Badge>
+                        <p className="mt-0.5 text-[10px] text-ink-muted">Min {p.minStockLevel}</p>
                       </td>
-                      <td className="px-5 py-4">{getStockBadge(p.stockQuantity, minLevel)}</td>
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <Button
-                            variant="secondary"
+                            variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              setRestockProduct(p);
-                              setRestockQty(10);
-                            }}
-                            className="h-8 px-2.5 text-xs font-bold gap-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+                            onClick={() => handleOpenLedger(p)}
+                            title="Riwayat mutasi stok"
                           >
-                            <RefreshCw className="h-3 w-3" />
-                            <span>Restock</span>
+                            <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Kartu</span>
                           </Button>
-
-                          <button
-                            type="button"
-                            onClick={() => setProductToEdit(p)}
-                            className="p-2 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
-                            aria-label="Edit Produk"
-                            title="Edit Produk"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setProductToDelete(p)}
-                            className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                            aria-label="Hapus Produk"
-                            title="Hapus Produk"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {isOwner && (
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setRestockTarget(p);
+                                  setRestockQty('10');
+                                }}
+                              >
+                                <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Restok</span>
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setAdjustTarget(p);
+                                  setAdjustType(InventoryMovementType.STOCK_OPNAME);
+                                  setAdjustNewQty(String(p.stockQuantity));
+                                  setAdjustNotes('');
+                                }}
+                                title="Stok opname atau koreksi"
+                              >
+                                <ArrowDownUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingProduct(p);
+                                  setFormModalOpen(true);
+                                }}
+                                aria-label={`Edit ${p.name}`}
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => setDeleteTarget(p)}
+                                aria-label={`Hapus ${p.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                })}
+              </tbody>
+            </table>
+          </div>
 
-      {/* Quick Restock Modal */}
+          <div className="md:hidden space-y-3">
+            {filteredProducts.map((p) => {
+              const isOut = p.stockQuantity <= 0;
+              const isLow = !isOut && p.stockQuantity <= (p.minStockLevel ?? 10);
+              return (
+                <Card key={p.id}>
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-ink">{p.name}</p>
+                        <p className="text-xs text-ink-muted">
+                          {p.category || 'Umum'}
+                          {p.sku ? ` | ${p.sku}` : ''}
+                        </p>
+                      </div>
+                      <Badge variant={isOut ? 'destructive' : isLow ? 'warning' : 'success'}>
+                        {p.stockQuantity} {p.unit || 'pcs'}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                      <span className="font-bold text-accent-text">{formatCurrency(p.price)}</span>
+                      <span className="text-ink-muted">
+                        HPP: {p.costPrice ? formatCurrency(p.costPrice) : '-'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-line">
+                      <Button variant="ghost" size="sm" onClick={() => handleOpenLedger(p)}>
+                        <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Mutasi</span>
+                      </Button>
+                      {isOwner && (
+                        <>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setRestockTarget(p);
+                              setRestockQty('10');
+                            }}
+                          >
+                            Restok
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setAdjustTarget(p);
+                              setAdjustType(InventoryMovementType.STOCK_OPNAME);
+                              setAdjustNewQty(String(p.stockQuantity));
+                              setAdjustNotes('');
+                            }}
+                          >
+                            Opname
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditingProduct(p);
+                              setFormModalOpen(true);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       <Modal
-        isOpen={Boolean(restockProduct)}
-        onClose={() => setRestockProduct(null)}
-        title="Restock Produk Instan"
-        description={
-          restockProduct
-            ? `Tambahkan jumlah unit fisik untuk "${restockProduct.name}" (Sisa saat ini: ${restockProduct.stockQuantity} unit).`
-            : ''
-        }
-        maxWidth="sm"
+        isOpen={formModalOpen}
+        onClose={() => {
+          setFormModalOpen(false);
+          setEditingProduct(null);
+        }}
+        maxWidth="lg"
+        title={editingProduct ? `Edit ${editingProduct.name}` : 'Tambah Produk Baru'}
       >
-        {restockProduct && (
-          <form onSubmit={handleConfirmRestock} className="space-y-4">
-            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Nama Produk:</span>
-                <span className="font-bold text-white">{restockProduct.name}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Stok Saat Ini:</span>
-                <span className="font-bold text-amber-400">{restockProduct.stockQuantity} unit</span>
-              </div>
-              <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
-                <span className="text-slate-400">Total Setelah Restock:</span>
-                <span className="font-bold text-emerald-400 font-mono text-sm">
-                  {restockProduct.stockQuantity + restockQty} unit
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="restockQty" required>
-                Jumlah Unit Tambahan
+        <form onSubmit={handleSaveProduct} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2 space-y-1.5">
+              <Label htmlFor="prod-name" required>
+                Nama Produk
               </Label>
               <Input
-                id="restockQty"
-                type="number"
-                min={1}
-                value={restockQty}
-                onChange={(e) => setRestockQty(parseInt(e.target.value, 10) || 0)}
-                className="text-base font-black text-amber-400"
+                id="prod-name"
+                name="name"
+                defaultValue={editingProduct?.name || ''}
+                placeholder="Contoh: Kopi Susu Gula Aren"
                 required
-                autoFocus
               />
-
-              {/* Quick preset chips */}
-              <div className="flex gap-1.5 pt-1">
-                {[10, 25, 50, 100].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setRestockQty(preset)}
-                    className={`px-3 py-1 rounded-xl text-xs font-mono font-bold transition-colors cursor-pointer ${
-                      restockQty === preset
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    +{preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRestockProduct(null)}
-                disabled={restockLoading}
-                className="flex-1"
-              >
-                Batal
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={restockLoading}
-                className="flex-2 font-bold"
-              >
-                Simpan Penambahan
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Add Product Modal */}
-      <Modal
-        isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Tambah Produk Baru ke Inventaris"
-        description="Masukkan rincian produk, harga jual Rupiah, dan kuantitas stok awal."
-        maxWidth="md"
-      >
-        <form onSubmit={handleAddProduct} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="name" required>
-              Nama Produk / Barang
-            </Label>
-            <Input
-              id="name"
-              name="name"
-              placeholder="Contoh: Kopi Susu Gula Aren"
-              required
-              autoFocus
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="sku">Kode SKU (Opsional)</Label>
-              <Input id="sku" name="sku" placeholder="KOPI-001" />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="category">Kategori</Label>
-              <Input id="category" name="category" placeholder="Minuman / Makanan / Retail" />
+              <Label htmlFor="prod-category">Kategori</Label>
+              <Input
+                id="prod-category"
+                name="category"
+                defaultValue={editingProduct?.category || 'Umum'}
+                placeholder="Minuman / Sembako"
+              />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="price" required>
+              <Label htmlFor="prod-unit">Satuan</Label>
+              <Input
+                id="prod-unit"
+                name="unit"
+                defaultValue={editingProduct?.unit || 'pcs'}
+                placeholder="pcs, gelas, kg, sak"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-sku">SKU (Opsional)</Label>
+              <Input
+                id="prod-sku"
+                name="sku"
+                defaultValue={editingProduct?.sku || ''}
+                placeholder="KOP-001"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-barcode">Barcode (Opsional)</Label>
+              <Input
+                id="prod-barcode"
+                name="barcode"
+                defaultValue={editingProduct?.barcode || ''}
+                placeholder="8991234567890"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-price" required>
                 Harga Jual (Rp)
               </Label>
               <Input
-                id="price"
+                id="prod-price"
                 name="price"
                 type="number"
-                min={1}
-                placeholder="18000"
+                min={0}
+                defaultValue={editingProduct?.price ?? ''}
                 required
+                className="font-mono"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="costPrice">Harga Modal / HPP (Opsional)</Label>
+              <Label htmlFor="prod-cost">Harga Modal / HPP (Rp)</Label>
               <Input
-                id="costPrice"
+                id="prod-cost"
                 name="costPrice"
                 type="number"
                 min={0}
-                placeholder="10000"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="stockQuantity" required>
-                Stok Awal (Unit)
-              </Label>
-              <Input
-                id="stockQuantity"
-                name="stockQuantity"
-                type="number"
-                min={0}
-                placeholder="50"
-                required
+                defaultValue={editingProduct?.costPrice ?? ''}
+                className="font-mono"
               />
             </div>
 
+            {!editingProduct && (
+              <div className="space-y-1.5">
+                <Label htmlFor="prod-stock" required>
+                  Stok Awal
+                </Label>
+                <Input
+                  id="prod-stock"
+                  name="stockQuantity"
+                  type="number"
+                  min={0}
+                  defaultValue={0}
+                  required
+                  className="font-mono"
+                />
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <Label htmlFor="minStockLevel">Batas Stok Min.</Label>
+              <Label htmlFor="prod-min">Batas Stok Minimum</Label>
               <Input
-                id="minStockLevel"
+                id="prod-min"
                 name="minStockLevel"
                 type="number"
-                min={1}
-                defaultValue={10}
-                placeholder="10"
+                min={0}
+                defaultValue={editingProduct?.minStockLevel ?? 10}
+                className="font-mono"
               />
             </div>
           </div>
 
-          <div className="flex gap-2 pt-3 border-t border-slate-800">
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-line">
             <Button
               type="button"
-              variant="outline"
-              onClick={() => setShowAddModal(false)}
-              disabled={loading}
-              className="flex-1"
+              variant="ghost"
+              onClick={() => {
+                setFormModalOpen(false);
+                setEditingProduct(null);
+              }}
             >
               Batal
             </Button>
-            <Button type="submit" variant="primary" loading={loading} className="flex-2 font-bold">
-              Simpan Produk
+            <Button type="submit" variant="primary" loading={submitting}>
+              {editingProduct ? 'Simpan Perubahan' : 'Simpan Produk'}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Edit Product Modal */}
       <Modal
-        isOpen={Boolean(productToEdit)}
-        onClose={() => setProductToEdit(null)}
-        title="Edit Rincian Produk"
-        description="Perbarui nama, harga jual, harga modal (HPP), kategori, atau ambang stok minimum."
-        maxWidth="md"
+        isOpen={Boolean(restockTarget)}
+        onClose={() => setRestockTarget(null)}
+        maxWidth="sm"
+        title={restockTarget ? `Restok ${restockTarget.name}` : 'Restok Produk'}
+        description={
+          restockTarget
+            ? `Stok saat ini: ${restockTarget.stockQuantity} ${restockTarget.unit || 'pcs'}`
+            : undefined
+        }
       >
-        {productToEdit && (
-          <form onSubmit={handleEditProduct} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-name" required>
-                Nama Produk
-              </Label>
-              <Input id="edit-name" name="name" defaultValue={productToEdit.name} required />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-sku">Kode SKU</Label>
-                <Input id="edit-sku" name="sku" defaultValue={productToEdit.sku || ''} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-category">Kategori</Label>
-                <Input
-                  id="edit-category"
-                  name="category"
-                  defaultValue={productToEdit.category || 'Umum'}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-price" required>
-                  Harga Jual (Rp)
-                </Label>
-                <Input
-                  id="edit-price"
-                  name="price"
-                  type="number"
-                  min={1}
-                  defaultValue={productToEdit.price}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-costPrice">HPP / Modal (Rp)</Label>
-                <Input
-                  id="edit-costPrice"
-                  name="costPrice"
-                  type="number"
-                  min={0}
-                  defaultValue={productToEdit.costPrice ?? ''}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-minStock">Batas Min.</Label>
-                <Input
-                  id="edit-minStock"
-                  name="minStockLevel"
-                  type="number"
-                  min={1}
-                  defaultValue={productToEdit.minStockLevel || 10}
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-2 pt-3 border-t border-slate-800">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setProductToEdit(null)}
-                disabled={editLoading}
-                className="flex-1"
-              >
-                Batal
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={editLoading}
-                className="flex-2 font-bold"
-              >
-                Simpan Perubahan
-              </Button>
-            </div>
-          </form>
-        )}
+        <form onSubmit={handleRestock} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="restock-qty" required>
+              Jumlah Tambahan Stok
+            </Label>
+            <Input
+              id="restock-qty"
+              type="number"
+              min={1}
+              value={restockQty}
+              onChange={(e) => setRestockQty(e.target.value)}
+              className="font-mono font-bold"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+            <Button type="button" variant="ghost" onClick={() => setRestockTarget(null)}>
+              Batal
+            </Button>
+            <Button type="submit" variant="primary" loading={submitting}>
+              Tambah Stok
+            </Button>
+          </div>
+        </form>
       </Modal>
 
-      {/* Delete Confirmation Modal */}
       <Modal
-        isOpen={Boolean(productToDelete)}
-        onClose={() => setProductToDelete(null)}
-        title="Hapus Produk dari Inventaris"
-        description={`Apakah Anda yakin ingin menghapus produk "${productToDelete?.name}"? Tindakan ini akan menonaktifkan produk dari kasir POS.`}
+        isOpen={Boolean(adjustTarget)}
+        onClose={() => setAdjustTarget(null)}
         maxWidth="sm"
+        title={adjustTarget ? `Stok Opname: ${adjustTarget.name}` : 'Penyesuaian Stok'}
+        description={
+          adjustTarget
+            ? `Stok sistem saat ini: ${adjustTarget.stockQuantity} ${adjustTarget.unit || 'pcs'}`
+            : undefined
+        }
       >
-        <div className="flex gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setProductToDelete(null)}
-            disabled={deleteLoading}
-            className="flex-1"
-          >
+        <form onSubmit={handleAdjustStock} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="adj-type">Jenis Penyesuaian</Label>
+            <select
+              id="adj-type"
+              value={adjustType}
+              onChange={(e) =>
+                setAdjustType(
+                  e.target.value as
+                    | InventoryMovementType.STOCK_OPNAME
+                    | InventoryMovementType.ADJUSTMENT,
+                )
+              }
+              className="flex h-11 min-h-[44px] w-full rounded-xl border border-line-control bg-elevated px-3 text-sm text-ink"
+            >
+              <option value={InventoryMovementType.STOCK_OPNAME}>Stok Opname (Hitung Fisik)</option>
+              <option value={InventoryMovementType.ADJUSTMENT}>Koreksi / Rusak / Hilang</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="adj-qty" required>
+              Jumlah Stok Fisik Baru ({adjustTarget?.unit || 'pcs'})
+            </Label>
+            <Input
+              id="adj-qty"
+              type="number"
+              min={0}
+              value={adjustNewQty}
+              onChange={(e) => setAdjustNewQty(e.target.value)}
+              placeholder="Contoh: 25"
+              className="font-mono font-bold"
+              required
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="adj-notes" required>
+              Catatan Audit
+            </Label>
+            <Input
+              id="adj-notes"
+              value={adjustNotes}
+              onChange={(e) => setAdjustNotes(e.target.value)}
+              placeholder="Contoh: Hasil hitung fisik akhir pekan"
+              minLength={3}
+              required
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+            <Button type="button" variant="ghost" onClick={() => setAdjustTarget(null)}>
+              Batal
+            </Button>
+            <Button type="submit" variant="primary" loading={submitting}>
+              Simpan Penyesuaian
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        maxWidth="sm"
+        title="Hapus Produk"
+        description={
+          deleteTarget
+            ? `Produk "${deleteTarget.name}" akan disembunyikan dari kasir namun riwayat transaksi lama tetap aman.`
+            : undefined
+        }
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
             Batal
           </Button>
-          <Button
-            type="button"
-            variant="danger"
-            loading={deleteLoading}
-            onClick={handleConfirmDelete}
-            className="flex-2 font-bold"
-          >
-            Ya, Hapus Produk
+          <Button variant="danger" loading={submitting} onClick={handleDelete}>
+            Hapus Produk
           </Button>
         </div>
       </Modal>
+
+      <Drawer
+        isOpen={Boolean(ledgerProduct)}
+        onClose={() => setLedgerProduct(null)}
+        title={ledgerProduct ? `Kartu Stok: ${ledgerProduct.name}` : 'Kartu Mutasi Stok'}
+        description={
+          ledgerProduct
+            ? `Stok aktif: ${ledgerProduct.stockQuantity} ${ledgerProduct.unit || 'pcs'}`
+            : undefined
+        }
+      >
+        {loadingLedger ? (
+          <p className="text-xs text-ink-muted">Memuat riwayat mutasi stok...</p>
+        ) : movements.length === 0 ? (
+          <p className="text-xs text-ink-muted">Belum ada catatan mutasi untuk produk ini.</p>
+        ) : (
+          <div className="space-y-2.5 text-xs">
+            {movements.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl border border-line bg-elevated p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-ink">
+                    {MOVEMENT_LABELS[m.type] || m.type}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-mono font-extrabold tabular-nums',
+                      m.quantityDelta > 0 ? 'text-success' : 'text-danger',
+                    )}
+                  >
+                    {m.quantityDelta > 0 ? '+' : ''}
+                    {m.quantityDelta}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[11px] text-ink-muted font-mono tabular-nums">
+                  <span>
+                    Saldo: {m.stockBefore} -&gt; {m.stockAfter}
+                  </span>
+                  <span>{formatDateTimeIndonesian(m.createdAt)}</span>
+                </div>
+                {m.notes && <p className="text-[11px] text-ink-secondary">{m.notes}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

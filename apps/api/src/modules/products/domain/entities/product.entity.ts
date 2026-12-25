@@ -5,6 +5,8 @@ export interface ProductProps {
   companyId: string;
   name: string;
   sku?: string;
+  barcode?: string;
+  unit?: string;
   category?: string | null;
   price: Money;
   costPrice?: Money | null;
@@ -34,6 +36,7 @@ export class Product extends Entity<ProductProps> {
     return new Product(
       {
         ...props,
+        unit: props.unit?.trim() || 'pcs',
         category: props.category ?? 'Umum',
         minStockLevel: props.minStockLevel ?? 10,
         costPrice: props.costPrice ?? null,
@@ -55,6 +58,14 @@ export class Product extends Entity<ProductProps> {
 
   public get sku(): string | undefined {
     return this.props.sku;
+  }
+
+  public get barcode(): string | undefined {
+    return this.props.barcode;
+  }
+
+  public get unit(): string {
+    return this.props.unit || 'pcs';
   }
 
   public get category(): string | null | undefined {
@@ -84,6 +95,8 @@ export class Product extends Entity<ProductProps> {
   public updateDetails(changes: {
     name?: string;
     sku?: string;
+    barcode?: string;
+    unit?: string;
     category?: string;
     price?: Money;
     costPrice?: Money | null;
@@ -97,6 +110,12 @@ export class Product extends Entity<ProductProps> {
     }
     if (changes.sku !== undefined) {
       this.props.sku = changes.sku || undefined;
+    }
+    if (changes.barcode !== undefined) {
+      this.props.barcode = changes.barcode || undefined;
+    }
+    if (changes.unit !== undefined) {
+      this.props.unit = changes.unit.trim() || 'pcs';
     }
     if (changes.category !== undefined) {
       this.props.category = changes.category || 'Umum';

@@ -76,8 +76,10 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -c "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO aicoo_app;" || true
           PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO aicoo_app;" || true
           PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES TO aicoo_app;" || true
-          # Run the migration to enable RLS
-          PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -f packages/database/prisma/migrations/20260621063000_enable_rls/migration.sql
+          # Apply complete canonical RLS policies and partial indexes across all 16 tenant tables
+          PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -f packages/database/prisma/rls.sql
+          PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -c "CREATE UNIQUE INDEX IF NOT EXISTS products_company_sku_active_key ON products(company_id, sku) WHERE deleted_at IS NULL AND sku IS NOT NULL;"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d aicoo -c "CREATE UNIQUE INDEX IF NOT EXISTS cashier_shifts_company_user_open_key ON cashier_shifts(company_id, user_id) WHERE status = 'OPEN';"
 
       - name: Lint Codebase
         run: pnpm lint

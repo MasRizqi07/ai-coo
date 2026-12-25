@@ -7,17 +7,21 @@ import {
   LayoutDashboard,
   ShoppingBag,
   History,
+  Clock,
+  Wallet,
   Package,
   Users,
   Brain,
   Settings,
   LogOut,
-  X,
   Store,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { logoutAction } from '../../app/actions/auth';
 import { BrandLogo } from './BrandLogo';
+import { Drawer } from './Drawer';
 
 export interface SidebarProps {
   isOpen?: boolean;
@@ -27,6 +31,21 @@ export interface SidebarProps {
   userName?: string;
   userRole?: string;
   criticalStockCount?: number;
+}
+
+interface NavItem {
+  name: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  ownerOnly?: boolean;
+  exact?: boolean;
+  badge?: string;
+  badgeAlert?: boolean;
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
 }
 
 export function Sidebar({
@@ -39,26 +58,50 @@ export function Sidebar({
   criticalStockCount = 0,
 }: SidebarProps) {
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = React.useState(false);
 
-  const allNavigation = [
-    { name: 'Ringkasan', href: '/dashboard', icon: LayoutDashboard, ownerOnly: true },
-    { name: 'Kasir POS', href: '/sales', icon: ShoppingBag, exact: true },
-    { name: 'Riwayat Transaksi', href: '/sales/history', icon: History },
+  const groups: NavGroup[] = [
     {
-      name: 'Produk & Stok',
-      href: '/products',
-      icon: Package,
-      badge: criticalStockCount > 0 ? `${criticalStockCount}` : undefined,
-      badgeAlert: criticalStockCount > 0,
+      label: 'Operasional',
+      items: [
+        { name: 'Ringkasan', href: '/dashboard', icon: LayoutDashboard, ownerOnly: true, exact: true },
+        { name: 'Kasir POS', href: '/sales', icon: ShoppingBag, exact: true },
+        { name: 'Riwayat Transaksi', href: '/sales/history', icon: History },
+        { name: 'Shift Kasir', href: '/shifts', icon: Clock },
+        { name: 'Pengeluaran', href: '/expenses', icon: Wallet },
+      ],
     },
-    { name: 'Pelanggan', href: '/customers', icon: Users },
-    { name: 'Arsip AI', href: '/insights', icon: Brain, ownerOnly: true },
-    { name: 'Pengaturan', href: '/settings', icon: Settings },
+    {
+      label: 'Inventaris & Pelanggan',
+      items: [
+        {
+          name: 'Produk & Stok',
+          href: '/products',
+          icon: Package,
+          badge: criticalStockCount > 0 ? String(criticalStockCount) : undefined,
+          badgeAlert: criticalStockCount > 0,
+        },
+        { name: 'Pelanggan & Kasbon', href: '/customers', icon: Users },
+      ],
+    },
+    {
+      label: 'Analisis & Sistem',
+      items: [
+        { name: 'Ringkasan AI', href: '/insights', icon: Brain, ownerOnly: true },
+        { name: 'Pengaturan', href: '/settings', icon: Settings },
+      ],
+    },
   ];
 
-  const navigation = allNavigation.filter((item) => !item.ownerOnly || userRole === 'OWNER');
+  const visibleGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.ownerOnly || userRole === 'OWNER'),
+    }))
+    .filter((group) => group.items.length > 0);
 
-  // User initials
+  const homeHref = userRole === 'OWNER' ? '/dashboard' : '/sales';
+
   const initials =
     userName
       .split(' ')
@@ -68,142 +111,158 @@ export function Sidebar({
       .join('')
       .toUpperCase() || 'UM';
 
-  return (
-    <>
-      {/* Mobile Backdrop */}
-      {isOpen && (
-        <div
-          onClick={onClose}
-          className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm lg:hidden transition-opacity"
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Desktop & Mobile Sidebar */}
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-800 bg-slate-900/80 backdrop-blur-xl transition-transform duration-300 ease-in-out lg:static lg:translate-x-0',
-          isOpen ? 'translate-x-0 shadow-2xl shadow-amber-500/10' : '-translate-x-full',
-        )}
-      >
-        {/* Brand Header */}
-        <div className="flex h-18 shrink-0 items-center justify-between border-b border-slate-800/80 px-5">
-          <Link href="/dashboard" className="focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-xl p-1">
-            <BrandLogo size="md" badgeText="UMKM AI" />
-          </Link>
-
-          {/* Close button on mobile */}
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden cursor-pointer"
-              aria-label="Tutup Menu"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-
-        {/* Tenant Indicator Chip */}
-        <div className="mx-4 mt-4 p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 shrink-0">
-            <Store className="h-4 w-4" />
+  const renderNavContent = (isCompact: boolean, closeAfterClick: boolean) => (
+    <div className="flex h-full flex-col">
+      {!isCompact && (
+        <div className="mx-3 mt-3 rounded-xl border border-line bg-elevated p-3 flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-accent-text">
+            <Store className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-white truncate">{companyName}</p>
-            <span className="inline-block text-[10px] font-semibold text-amber-400/90 capitalize">
-              {businessType}
-            </span>
+            <p className="text-xs font-bold text-ink truncate">{companyName}</p>
+            <p className="text-[11px] font-medium text-ink-muted truncate">{businessType}</p>
           </div>
         </div>
+      )}
 
-        {/* Main Navigation */}
-        <nav className="flex-1 space-y-1 px-3 py-5 overflow-y-auto">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-            Menu Operasional
-          </p>
-          {navigation.map((item) => {
-            const isActive = item.exact
-              ? pathname === item.href
-              : pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
+      <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {visibleGroups.map((group) => (
+          <div key={group.label} className="space-y-1">
+            {!isCompact && (
+              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                {group.label}
+              </p>
+            )}
+            {group.items.map((item) => {
+              const isActive = item.exact
+                ? pathname === item.href
+                : pathname === item.href ||
+                  (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
+              const Icon = item.icon;
 
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                onClick={onClose}
-                className={cn(
-                  'group relative flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
-                  isActive
-                    ? 'bg-amber-500/15 text-amber-400 font-semibold border-l-2 border-amber-500 shadow-sm'
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200',
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <item.icon
-                    className={cn(
-                      'h-4.5 w-4.5 shrink-0 transition-transform duration-150 group-hover:scale-110',
-                      isActive ? 'text-amber-400' : 'text-slate-500 group-hover:text-slate-300',
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>{item.name}</span>
-                </div>
-
-                {item.badge && (
-                  <span
-                    className={cn(
-                      'px-2 py-0.5 text-[10px] font-bold rounded-full border',
-                      item.badgeAlert
-                        ? 'bg-red-500/20 text-red-400 border-red-500/30 animate-pulse motion-reduce:animate-none'
-                        : 'bg-slate-800 text-slate-400 border-slate-700',
-                    )}
-                  >
-                    {item.badge}
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={closeAfterClick ? onClose : undefined}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={isCompact ? item.name : undefined}
+                  className={cn(
+                    'flex min-h-[44px] items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    isCompact && 'justify-center px-2',
+                    isActive
+                      ? 'bg-[var(--accent-soft)] text-accent-text font-semibold'
+                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!isCompact && <span className="truncate">{item.name}</span>}
                   </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
 
-        {/* Footer User Profile & Logout */}
-        <div className="p-4 border-t border-slate-800/80 space-y-3">
-          <div className="p-2.5 rounded-2xl bg-slate-950/60 border border-slate-800/90 flex items-center gap-3">
+                  {!isCompact && item.badge && (
+                    <span
+                      className={cn(
+                        'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums border',
+                        item.badgeAlert
+                          ? 'bg-[var(--status-danger-soft)] text-danger border-[var(--status-danger-border)]'
+                          : 'bg-elevated text-ink-secondary border-line',
+                      )}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-line p-3 space-y-2.5">
+        {!isCompact && (
+          <div className="rounded-xl border border-line bg-elevated p-2.5 flex items-center gap-3">
             <div
               title={userName}
-              className="h-9 w-9 shrink-0 rounded-xl bg-linear-to-tr from-amber-500 to-orange-500 flex items-center justify-center text-xs font-black text-slate-950 shadow-md shadow-amber-500/20"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-xs font-extrabold text-accent-fg"
             >
               {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-white truncate">{userName}</p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span
-                  className={cn(
-                    'px-1.5 py-0.2 text-[9px] font-bold rounded uppercase tracking-wider',
-                    userRole === 'OWNER'
-                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
-                      : 'bg-slate-800 text-slate-400 border border-slate-700',
-                  )}
-                >
-                  {userRole}
-                </span>
-                <span className="text-[10px] text-slate-400 truncate">Sesi Aktif</span>
-              </div>
+              <p className="text-xs font-bold text-ink truncate">{userName}</p>
+              <p className="text-[11px] font-medium text-ink-muted">
+                {userRole === 'OWNER' ? 'Pemilik Toko' : 'Kasir / Staf'}
+              </p>
             </div>
           </div>
+        )}
 
+        <button
+          type="button"
+          onClick={() => logoutAction()}
+          title={isCompact ? 'Keluar Sesi' : undefined}
+          className={cn(
+            'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-ink-secondary hover:bg-[var(--status-danger-soft)] hover:text-danger transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          )}
+        >
+          <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!isCompact && <span>Keluar Sesi</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <aside
+        className={cn(
+          'hidden lg:flex shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 print-hidden',
+          collapsed ? 'w-[76px]' : 'w-64',
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-16 shrink-0 items-center border-b border-line px-3',
+            collapsed ? 'justify-center' : 'justify-between px-4',
+          )}
+        >
+          {!collapsed && (
+            <Link
+              href={homeHref}
+              className="rounded-xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <BrandLogo size="sm" badgeText="UMKM" />
+            </Link>
+          )}
           <button
             type="button"
-            onClick={() => logoutAction()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors cursor-pointer"
+            onClick={() => setCollapsed((prev) => !prev)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-ink-muted hover:bg-elevated hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <LogOut className="h-4 w-4" />
-            <span>Keluar Sesi</span>
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
+
+        <div className="flex-1 min-h-0">{renderNavContent(collapsed, false)}</div>
       </aside>
+
+      <Drawer
+        isOpen={isOpen}
+        onClose={() => onClose?.()}
+        side="left"
+        title={<BrandLogo size="sm" badgeText="UMKM" />}
+        className="lg:hidden p-0 [&>div:last-child]:p-0"
+      >
+        {renderNavContent(false, true)}
+      </Drawer>
     </>
   );
 }

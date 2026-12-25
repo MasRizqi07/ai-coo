@@ -1,32 +1,41 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import type { Variants } from 'framer-motion';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/**
- * Format numeric value to Indonesian Rupiah (IDR).
- * Example: 50000 -> "Rp 50.000" (no trailing decimals)
- */
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     maximumFractionDigits: 0,
-  }).format(value || 0);
+  }).format(Number.isFinite(value) ? value : 0);
 }
 
-/**
- * Format date string or object to standard Indonesian locale (Asia/Jakarta WIB).
- * Example: "2026-09-08" -> "Selasa, 8 Sep 2026"
- */
+export function formatCompactCurrency(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const abs = Math.abs(safe);
+  const sign = safe < 0 ? '-' : '';
+  if (abs >= 1_000_000_000) {
+    return `${sign}Rp ${(abs / 1_000_000_000).toFixed(1).replace('.0', '')} M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}Rp ${(abs / 1_000_000).toFixed(1).replace('.0', '')} jt`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}Rp ${Math.round(abs / 1_000)} rb`;
+  }
+  return `${sign}Rp ${Math.round(abs)}`;
+}
+
 export function formatDateIndonesian(
   date: Date | string | number,
   options?: Intl.DateTimeFormatOptions,
 ): string {
   const d = new Date(date);
-  if (isNaN(d.getTime())) return '-';
+  if (Number.isNaN(d.getTime())) return '-';
 
   const defaultOptions: Intl.DateTimeFormatOptions = {
     weekday: 'long',
@@ -40,13 +49,9 @@ export function formatDateIndonesian(
   return new Intl.DateTimeFormat('id-ID', defaultOptions).format(d);
 }
 
-/**
- * Format date and time in WIB format.
- * Example: "8 Sep 2026, 14:30 WIB"
- */
 export function formatDateTimeIndonesian(date: Date | string | number): string {
   const d = new Date(date);
-  if (isNaN(d.getTime())) return '-';
+  if (Number.isNaN(d.getTime())) return '-';
 
   const datePart = new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
@@ -65,11 +70,21 @@ export function formatDateTimeIndonesian(date: Date | string | number): string {
   return `${datePart}, ${timePart} WIB`;
 }
 
-/**
- * Normalize Indonesian phone numbers to standard 628... format for WhatsApp links.
- * Example: "08123456789" -> "628123456789"
- * Example: "+62 812-3456-789" -> "628123456789"
- */
+export function getWibDateString(date: Date | string | number = new Date()): string {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
 export function formatPhoneNumberIndonesian(phone?: string | null): string {
   if (!phone) return '';
   let cleaned = phone.replace(/\D/g, '');
@@ -79,39 +94,39 @@ export function formatPhoneNumberIndonesian(phone?: string | null): string {
   return cleaned;
 }
 
-import type { Variants } from 'framer-motion';
+// Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR) and quote per RFC 4180.
+export function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
 
-/**
- * Framer Motion Animation Variants for consistent page transitions
- */
 export const pageMotionVariants: Variants = {
-  hidden: { opacity: 0, y: 12 },
+  hidden: { opacity: 0, y: 8 },
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
+    transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
   },
-  exit: { opacity: 0, y: -8, transition: { duration: 0.15 } },
+  exit: { opacity: 0, y: -6, transition: { duration: 0.14 } },
 };
 
-/**
- * Framer Motion Variants for Modal Dialogs
- */
 export const modalBackdropVariants: Variants = {
   hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { duration: 0.2 } },
-  exit: { opacity: 0, transition: { duration: 0.15 } },
+  visible: { opacity: 1, transition: { duration: 0.16 } },
+  exit: { opacity: 0, transition: { duration: 0.12 } },
 };
 
 export const modalDialogVariants: Variants = {
-  hidden: { opacity: 0, scale: 0.95, y: 10 },
+  hidden: { opacity: 0, scale: 0.97, y: 6 },
   visible: {
     opacity: 1,
     scale: 1,
     y: 0,
-    transition: { type: 'spring', damping: 25, stiffness: 350 },
+    transition: { duration: 0.18, ease: [0.16, 1, 0.3, 1] },
   },
-  exit: { opacity: 0, scale: 0.95, y: 8, transition: { duration: 0.15 } },
+  exit: { opacity: 0, scale: 0.97, y: 4, transition: { duration: 0.12 } },
 };
-
-

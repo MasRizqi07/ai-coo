@@ -22,6 +22,7 @@ describe('AuthService', () => {
             user: {
               findUnique: jest.fn(),
               create: jest.fn(),
+              update: jest.fn(),
             },
             company: {
               create: jest.fn(),
@@ -56,6 +57,8 @@ describe('AuthService', () => {
         passwordHash: 'hash',
         role: Role.OWNER,
         companyId: 'c1',
+        isActive: true,
+        lastLoginAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -63,18 +66,39 @@ describe('AuthService', () => {
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
       jest.spyOn(jwtService, 'signAsync').mockResolvedValue('token');
 
-      const result = await service.login({ email: 'test@test.com', password: 'password' });
+      const result = await service.login({ email: 'TEST@TEST.COM', password: 'password' });
 
+      expect(result.accessToken).toBe('token');
       expect(result.access_token).toBe('token');
       expect(result.user.email).toBe('test@test.com');
       expect(bcrypt.compare).toHaveBeenCalledWith('password', 'hash');
+    });
+
+    it('should reject inactive staff accounts', async () => {
+      const user = {
+        id: '2',
+        name: 'Inactive Staff',
+        email: 'staff@test.com',
+        passwordHash: 'hash',
+        role: Role.STAFF,
+        companyId: 'c1',
+        isActive: false,
+        lastLoginAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      jest.spyOn(prisma.user, 'findUnique').mockResolvedValue(user);
+
+      await expect(
+        service.login({ email: 'staff@test.com', password: 'password' }),
+      ).rejects.toThrow('dinonaktifkan');
     });
 
     it('should throw UnauthorizedException if user not found', async () => {
       jest.spyOn(prisma.user, 'findUnique').mockResolvedValue(null);
 
       await expect(service.login({ email: 'test@test.com', password: 'password' })).rejects.toThrow(
-        'Invalid credentials',
+        'Email atau kata sandi tidak cocok.',
       );
     });
   });

@@ -13,19 +13,25 @@ export async function createSaleAction(
     const token = await getToken();
     if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
 
-    const customerId = formData.get('customerId') as string;
+    const customerId = (formData.get('customerId') as string)?.trim() || undefined;
     const paymentMethod = (formData.get('paymentMethod') as string) || 'CASH';
-    const paidAmount = formData.get('paidAmount') ? Number(formData.get('paidAmount')) : undefined;
-    const changeAmount = formData.get('changeAmount')
-      ? Number(formData.get('changeAmount'))
-      : undefined;
-    const notes = (formData.get('notes') as string) || undefined;
+    const rawPaid = formData.get('paidAmount') as string | null;
+    const rawDiscount = formData.get('discountAmount') as string | null;
+    const paidAmount = rawPaid && rawPaid.trim() !== '' ? Number(rawPaid) : undefined;
+    const discountAmount =
+      rawDiscount && rawDiscount.trim() !== '' ? Math.max(0, Number(rawDiscount)) : 0;
+    const dueDateRaw = (formData.get('dueDate') as string)?.trim();
+    const notes = (formData.get('notes') as string)?.trim() || undefined;
 
     const dto = {
-      customerId: customerId || undefined,
+      customerId,
       paymentMethod,
       paidAmount: paymentMethod === 'KASBON' ? 0 : paidAmount,
-      changeAmount: paymentMethod === 'KASBON' ? 0 : changeAmount,
+      discountAmount: Number.isFinite(discountAmount) ? discountAmount : 0,
+      dueDate:
+        paymentMethod === 'KASBON' && dueDateRaw
+          ? new Date(`${dueDateRaw}T23:59:59+07:00`).toISOString()
+          : undefined,
       notes,
       items,
     };
@@ -38,6 +44,7 @@ export async function createSaleAction(
 
     revalidatePath('/sales');
     revalidatePath('/sales/history');
+    revalidatePath('/shifts');
     revalidatePath('/products');
     revalidatePath('/customers');
     revalidatePath('/dashboard');
@@ -45,7 +52,7 @@ export async function createSaleAction(
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal memproses transaksi penjualan',
+      error: error instanceof Error ? error.message : 'Gagal memproses transaksi penjualan.',
     };
   }
 }
@@ -63,6 +70,7 @@ export async function voidSaleAction(saleId: string, reason: string) {
 
     revalidatePath('/sales');
     revalidatePath('/sales/history');
+    revalidatePath('/shifts');
     revalidatePath('/products');
     revalidatePath('/customers');
     revalidatePath('/dashboard');
@@ -70,7 +78,7 @@ export async function voidSaleAction(saleId: string, reason: string) {
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal membatalkan transaksi',
+      error: error instanceof Error ? error.message : 'Gagal membatalkan transaksi.',
     };
   }
 }
@@ -92,13 +100,14 @@ export async function settleKasbonAction(
     });
 
     revalidatePath('/sales/history');
+    revalidatePath('/shifts');
     revalidatePath('/customers');
     revalidatePath('/dashboard');
     return { success: true, sale };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal mencatat pelunasan kasbon',
+      error: error instanceof Error ? error.message : 'Gagal mencatat pelunasan kasbon.',
     };
   }
 }

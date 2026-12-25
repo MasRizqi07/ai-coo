@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Prisma } from '@ai-coo/database';
-import { RegisterDto, LoginDto } from '@ai-coo/shared-types';
+import { AuthResponse, LoginDto, RegisterDto, Role } from '@ai-coo/shared-types';
 
 @Injectable()
 export class AuthService {
@@ -12,24 +12,22 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async register(dto: RegisterDto) {
-    // Check if user exists
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
+  async register(dto: RegisterDto): Promise<AuthResponse> {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+
+    const existingUser = await this.runAuthLookup((tx) =>
+      tx.user.findUnique({ where: { email: normalizedEmail } }),
+    );
     if (existingUser) {
-      throw new BadRequestException('Email already in use');
+      throw new BadRequestException('Email sudah terdaftar. Gunakan email lain atau masuk.');
     }
 
-    // Hash password
-    const saltRounds = 10;
-    const passwordHash = await bcrypt.hash(dto.password, saltRounds);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
 
-    // Create Company and Owner in a transaction
-    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.runAuthRegister(async (tx) => {
       const company = await tx.company.create({
         data: {
-          name: dto.companyName,
+          name: dto.companyName.trim(),
           businessType: dto.businessType,
         },
       });
@@ -37,75 +35,110 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           companyId: company.id,
-          name: dto.userName,
-          email: dto.email,
+          name: dto.userName.trim(),
+          email: normalizedEmail,
           passwordHash,
           role: 'OWNER',
+          isActive: true,
         },
       });
 
       return { company, user };
     });
 
-    // Generate token
     const payload = { sub: result.user.id, companyId: result.company.id, role: result.user.role };
+    const accessToken = await this.jwtService.signAsync(payload);
+
     return {
-      access_token: await this.jwtService.signAsync(payload),
+      accessToken,
+      access_token: accessToken,
       user: {
         id: result.user.id,
         name: result.user.name,
         email: result.user.email,
-        role: result.user.role,
+        role: result.user.role as unknown as Role,
         companyId: result.company.id,
       },
     };
   }
 
-  async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
+  async login(dto: LoginDto): Promise<AuthResponse> {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+
+    const user = await this.runAuthLookup((tx) =>
+      tx.user.findUnique({ where: { email: normalizedEmail } }),
+    );
 
     if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('Email atau kata sandi tidak cocok.');
+    }
+
+    if (user.isActive === false) {
+      throw new UnauthorizedException('Akun Anda dinonaktifkan. Hubungi Pemilik Toko.');
     }
 
     const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isMatch) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException('Email atau kata sandi tidak cocok.');
+    }
+
+    // Best-effort lastLoginAt update inside tenant transaction
+    if (typeof this.prisma.withTenantTransaction === 'function') {
+      await this.prisma
+        .withTenantTransaction(user.companyId, async (tx) => {
+          await tx.user.update({
+            where: { id: user.id },
+            data: { lastLoginAt: new Date() },
+          });
+        })
+        .catch(() => undefined);
     }
 
     const payload = { sub: user.id, companyId: user.companyId, role: user.role };
+    const accessToken = await this.jwtService.signAsync(payload);
+
     return {
-      access_token: await this.jwtService.signAsync(payload),
+      accessToken,
+      access_token: accessToken,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.role,
+        role: user.role as unknown as Role,
         companyId: user.companyId,
       },
     };
   }
 
-  async getMe(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            businessType: true,
-            phone: true,
-            address: true,
+  async getMe(userId: string, companyId?: string) {
+    const fetchUser = (tx: Prisma.TransactionClient) =>
+      tx.user.findUnique({
+        where: { id: userId },
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              businessType: true,
+              phone: true,
+              address: true,
+              receiptFooter: true,
+              taxRatePct: true,
+              defaultLowStockLevel: true,
+              defaultKasbonLimit: true,
+              onboardingCompletedAt: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    if (!user) {
-      throw new UnauthorizedException('User not found');
+    const user =
+      companyId && typeof this.prisma.withTenantTransaction === 'function'
+        ? await this.prisma.withTenantTransaction(companyId, fetchUser)
+        : await this.runAuthLookup(fetchUser);
+
+    if (!user || user.isActive === false) {
+      throw new UnauthorizedException('Sesi pengguna tidak ditemukan atau tidak aktif.');
     }
 
     return {
@@ -114,7 +147,28 @@ export class AuthService {
       email: user.email,
       role: user.role,
       companyId: user.companyId,
-      company: user.company,
+      company: {
+        ...user.company,
+        taxRatePct: Number(user.company.taxRatePct ?? 0),
+        defaultKasbonLimit:
+          user.company.defaultKasbonLimit !== null && user.company.defaultKasbonLimit !== undefined
+            ? Number(user.company.defaultKasbonLimit)
+            : null,
+      },
     };
+  }
+
+  private async runAuthLookup<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    if (typeof this.prisma.withAuthTransaction === 'function') {
+      return this.prisma.withAuthTransaction('lookup', fn);
+    }
+    return fn(this.prisma);
+  }
+
+  private async runAuthRegister<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    if (typeof this.prisma.withAuthTransaction === 'function') {
+      return this.prisma.withAuthTransaction('register', fn);
+    }
+    return this.prisma.$transaction(fn);
   }
 }

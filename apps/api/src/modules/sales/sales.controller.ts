@@ -5,6 +5,8 @@ import {
   Body,
   Param,
   Query,
+  Inject,
+  NotFoundException,
   UseInterceptors,
   UsePipes,
 } from '@nestjs/common';
@@ -12,7 +14,15 @@ import { CreateSaleUseCase } from './application/use-cases/create-sale.use-case'
 import { GetSalesUseCase } from './application/use-cases/get-sales.use-case';
 import { VoidSaleUseCase } from './application/use-cases/void-sale.use-case';
 import { SettleKasbonUseCase } from './application/use-cases/settle-kasbon.use-case';
-import { CreateSaleDto, Role, SettleKasbonDto, VoidSaleDto } from '@ai-coo/shared-types';
+import { ISaleRepository, SALE_REPOSITORY } from './domain/repositories/sale.repository.interface';
+import {
+  CreateSaleDto,
+  PaymentMethod,
+  Role,
+  SaleStatus,
+  SettleKasbonDto,
+  VoidSaleDto,
+} from '@ai-coo/shared-types';
 import { createSaleSchema, settleKasbonSchema, voidSaleSchema } from '@ai-coo/validation';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { TenantInterceptor } from '../../common/interceptors/tenant.interceptor';
@@ -30,11 +40,17 @@ export class SalesController {
     private readonly getSalesUseCase: GetSalesUseCase,
     private readonly voidSaleUseCase: VoidSaleUseCase,
     private readonly settleKasbonUseCase: SettleKasbonUseCase,
+    @Inject(SALE_REPOSITORY)
+    private readonly saleRepository: ISaleRepository,
   ) {}
 
   private serializeSale(sale: Sale) {
     return {
       id: sale.id,
+      receiptNumber: sale.receiptNumber ?? null,
+      subtotalAmount: sale.subtotalAmount ?? sale.amount,
+      discountAmount: sale.discountAmount,
+      taxAmount: sale.taxAmount,
       amount: sale.amount,
       paymentMethod: sale.paymentMethod,
       status: sale.status,
@@ -45,6 +61,8 @@ export class SalesController {
       voidedAt: sale.voidedAt,
       voidReason: sale.voidReason,
       shiftId: sale.shiftId,
+      cashierId: sale.cashierId ?? null,
+      cashierName: sale.cashierName ?? null,
       notes: sale.notes,
       date: sale.date,
       customerId: sale.customerId,
@@ -71,12 +89,43 @@ export class SalesController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get sales transactions for the company' })
-  async findAll(@Query('limit') limitParam?: string) {
+  @ApiOperation({ summary: 'Get sales transactions with DB-level pagination and filters' })
+  async findAll(
+    @Query('limit') limitParam?: string,
+    @Query('cursor') cursor?: string,
+    @Query('search') search?: string,
+    @Query('paymentMethod') paymentMethod?: PaymentMethod,
+    @Query('status') status?: SaleStatus,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+  ) {
+    const parsedLimit = limitParam ? Math.max(1, Math.min(Number(limitParam) || 100, 500)) : 100;
+
+    if (this.saleRepository.findPaginated) {
+      const result = await this.saleRepository.findPaginated({
+        limit: parsedLimit,
+        cursor,
+        search,
+        paymentMethod,
+        status,
+        dateFrom: dateFrom && !Number.isNaN(Date.parse(dateFrom)) ? new Date(dateFrom) : undefined,
+        dateTo: dateTo && !Number.isNaN(Date.parse(dateTo)) ? new Date(dateTo) : undefined,
+      });
+      return result.items.map((sale) => this.serializeSale(sale));
+    }
+
     const sales = await this.getSalesUseCase.execute();
-    const limit = limitParam ? Math.max(1, Math.min(Number(limitParam) || 100, 500)) : undefined;
-    const sliced = limit ? sales.slice(0, limit) : sales;
-    return sliced.map((sale) => this.serializeSale(sale));
+    return sales.slice(0, parsedLimit).map((sale) => this.serializeSale(sale));
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get single sale receipt detail' })
+  async findOne(@Param('id') id: string) {
+    const sale = await this.saleRepository.findById(id);
+    if (!sale) {
+      throw new NotFoundException('Transaksi tidak ditemukan.');
+    }
+    return this.serializeSale(sale);
   }
 
   @Post(':id/void')

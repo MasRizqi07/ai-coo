@@ -1,57 +1,70 @@
--- AI COO: Row Level Security (RLS) Policies
--- This script enables RLS on all tenant-specific tables and creates policies 
--- that enforce tenant isolation via the 'app.current_tenant_id' session variable.
+-- AI COO: Canonical Row Level Security (RLS) Policies (All 16 Tenant-Scoped Tables)
+-- Idempotent script kept in exact parity with Prisma schema and migrations.
 
--- 1. Enable RLS on tables
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'customers',
+    'products',
+    'sales',
+    'insights',
+    'cashier_shifts',
+    'kasbon_payments',
+    'daily_sales_summaries',
+    'product_velocity_daily',
+    'inventory_movements',
+    'expenses',
+    'daily_cashflow_summaries',
+    'insight_action_executions',
+    'audit_logs',
+    'projection_checkpoints'
+  ]
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', tbl);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY;', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "tenant_isolation_%s" ON %I;', tbl, tbl);
+    EXECUTE format(
+      'CREATE POLICY "tenant_isolation_%s" ON %I AS PERMISSIVE FOR ALL TO PUBLIC USING (company_id = current_setting(''app.current_tenant_id'', true)) WITH CHECK (company_id = current_setting(''app.current_tenant_id'', true));',
+      tbl,
+      tbl
+    );
+  END LOOP;
+END $$;
+
+-- Users policy: tenant-isolated by default; allows narrow transaction-local auth_mode during login/register
 ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "customers" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "products" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "sales" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "insights" ENABLE ROW LEVEL SECURITY;
-
--- 2. Force RLS for table owners (useful if connecting as postgres superuser, 
--- though superusers bypass RLS by default. Better practice is to connect with a standard user in production).
 ALTER TABLE "users" FORCE ROW LEVEL SECURITY;
-ALTER TABLE "customers" FORCE ROW LEVEL SECURITY;
-ALTER TABLE "products" FORCE ROW LEVEL SECURITY;
-ALTER TABLE "sales" FORCE ROW LEVEL SECURITY;
-ALTER TABLE "insights" FORCE ROW LEVEL SECURITY;
-
--- 3. Create Policies
--- Note: current_setting('app.current_tenant_id', true) gets the session variable.
--- The 'true' argument means it won't throw an error if the variable is missing (returns NULL).
-
--- Users
+DROP POLICY IF EXISTS "tenant_isolation_users" ON "users";
 CREATE POLICY "tenant_isolation_users" ON "users"
-    AS PERMISSIVE FOR ALL
-    TO PUBLIC
-    USING (company_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (company_id = current_setting('app.current_tenant_id', true));
+  AS PERMISSIVE FOR ALL TO PUBLIC
+  USING (
+    company_id = current_setting('app.current_tenant_id', true)
+    OR current_setting('app.auth_mode', true) = 'lookup'
+  )
+  WITH CHECK (
+    company_id = current_setting('app.current_tenant_id', true)
+    OR current_setting('app.auth_mode', true) = 'register'
+  );
 
--- Customers
-CREATE POLICY "tenant_isolation_customers" ON "customers"
-    AS PERMISSIVE FOR ALL
-    TO PUBLIC
-    USING (company_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (company_id = current_setting('app.current_tenant_id', true));
-
--- Products
-CREATE POLICY "tenant_isolation_products" ON "products"
-    AS PERMISSIVE FOR ALL
-    TO PUBLIC
-    USING (company_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (company_id = current_setting('app.current_tenant_id', true));
-
--- Sales
-CREATE POLICY "tenant_isolation_sales" ON "sales"
-    AS PERMISSIVE FOR ALL
-    TO PUBLIC
-    USING (company_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (company_id = current_setting('app.current_tenant_id', true));
-
--- Insights
-CREATE POLICY "tenant_isolation_insights" ON "insights"
-    AS PERMISSIVE FOR ALL
-    TO PUBLIC
-    USING (company_id = current_setting('app.current_tenant_id', true))
-    WITH CHECK (company_id = current_setting('app.current_tenant_id', true));
+-- Sale items policy: inherits tenant isolation through parent sales row
+ALTER TABLE "sale_items" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sale_items" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "tenant_isolation_sale_items" ON "sale_items";
+CREATE POLICY "tenant_isolation_sale_items" ON "sale_items"
+  AS PERMISSIVE FOR ALL TO PUBLIC
+  USING (
+    EXISTS (
+      SELECT 1 FROM "sales"
+      WHERE "sales".id = "sale_items".sale_id
+        AND "sales".company_id = current_setting('app.current_tenant_id', true)
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "sales"
+      WHERE "sales".id = "sale_items".sale_id
+        AND "sales".company_id = current_setting('app.current_tenant_id', true)
+    )
+  );

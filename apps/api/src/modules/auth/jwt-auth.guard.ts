@@ -11,8 +11,9 @@ export function resolveJwtSecret(configService: ConfigService): string {
   if (secret && secret.trim().length > 0) {
     return secret;
   }
-  if (configService.get<string>('NODE_ENV') === 'production') {
-    throw new Error('FATAL: JWT_SECRET environment variable must be configured in production.');
+  const env = configService.get<string>('NODE_ENV');
+  if (env === 'production' || env === 'staging') {
+    throw new Error(`FATAL: JWT_SECRET must be configured in ${env}.`);
   }
   return 'dev-only-jwt-secret-do-not-use-in-prod';
 }
@@ -38,21 +39,26 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException('Header Authorization tidak ditemukan atau tidak valid.');
     }
 
     const token = authHeader.split(' ')[1];
     if (!token) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException('Token autentikasi tidak ditemukan.');
     }
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtUserPayload>(token, {
         secret: resolveJwtSecret(this.configService),
       });
+
+      if (!payload?.sub || !payload?.companyId || !payload?.role) {
+        throw new UnauthorizedException('Klaim token tidak lengkap.');
+      }
+
       request.user = payload;
     } catch {
-      throw new UnauthorizedException('Invalid or expired token');
+      throw new UnauthorizedException('Token tidak valid atau sesi telah kedaluwarsa.');
     }
 
     return true;

@@ -3,16 +3,28 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { Sidebar } from '../../components/ui/Sidebar';
+import { MobileBottomNav } from '../../components/ui/MobileBottomNav';
+import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { Menu, Zap, Wifi, WifiOff, RefreshCw } from 'lucide-react';
-
 import { UserProfile } from '@ai-coo/shared-types';
 import { OnboardingWizard } from '../../components/onboarding-wizard';
+import { buttonVariants } from '../../components/ui/Button';
 
 interface DashboardShellProps {
   children: React.ReactNode;
   userProfile: UserProfile | null;
   criticalStockCount?: number;
 }
+
+const BUSINESS_TYPE_LABELS: Record<string, string> = {
+  WARKOP: 'Warkop & Kuliner',
+  TOKO_BANGUNAN: 'Toko Bangunan',
+  LAUNDRY: 'Jasa Laundry',
+  BENGKEL: 'Bengkel',
+  RETAIL: 'Retail & Toko',
+  DISTRIBUTOR: 'Distributor',
+  OTHER: 'UMKM',
+};
 
 export function DashboardShell({
   children,
@@ -21,20 +33,12 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [isOffline, setIsOffline] = React.useState(false);
-  const [isOnboardingOpen, setIsOnboardingOpen] = React.useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = React.useState(() => {
+    return Boolean(
+      userProfile?.role === 'OWNER' && !userProfile?.company?.onboardingCompletedAt,
+    );
+  });
 
-  // Check if first-time onboarding has been shown
-  React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const completed = localStorage.getItem('ai_coo_onboarding_completed');
-      if (!completed && userProfile?.role === 'OWNER') {
-        setIsOnboardingOpen(true);
-      }
-    }
-  }, [userProfile]);
-
-
-  // Monitor network online/offline status
   React.useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
@@ -53,18 +57,9 @@ export function DashboardShell({
 
   const companyName = userProfile?.company?.name || 'UMKM Indonesia';
   const businessType = userProfile?.company?.businessType || 'RETAIL';
+  const businessLabel = BUSINESS_TYPE_LABELS[businessType] || businessType;
   const userName = userProfile?.name || 'Pengguna';
   const userRole = userProfile?.role || 'OWNER';
-
-  const typeLabels: Record<string, string> = {
-    WARKOP: 'Warkop & Kuliner',
-    TOKO_BANGUNAN: 'Toko Bangunan',
-    LAUNDRY: 'Jasa Laundry',
-    BENGKEL: 'Bengkel',
-    RETAIL: 'Retail & Toko',
-    DISTRIBUTOR: 'Distributor',
-    OTHER: 'UMKM',
-  };
 
   const initials =
     userName
@@ -76,116 +71,114 @@ export function DashboardShell({
       .toUpperCase() || 'UM';
 
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-100 selection:bg-amber-500/30 selection:text-amber-200 overflow-hidden">
-      {/* Sidebar with mobile toggle */}
+    <div className="flex h-dvh bg-canvas text-ink overflow-hidden">
       <Sidebar
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
         companyName={companyName}
-        businessType={typeLabels[businessType] || businessType}
+        businessType={businessLabel}
         userName={userName}
         userRole={userRole}
         criticalStockCount={criticalStockCount}
       />
 
-      {/* Content wrapper */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        {/* Sticky Offline Warning Banner */}
         {isOffline && (
-          <div className="bg-red-500 text-white px-4 py-2 text-xs sm:text-sm font-bold flex items-center justify-between z-50">
-            <div className="flex items-center gap-2">
-              <WifiOff className="h-4 w-4" />
-              <span>
-                Koneksi Internet Terputus. Periksa jaringan Anda sebelum memproses transaksi kasir.
+          <div
+            role="status"
+            className="bg-danger text-white px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 z-40 print-hidden"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                Koneksi internet terputus. Periksa jaringan sebelum memproses transaksi kasir.
               </span>
             </div>
             <button
+              type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-1 bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-white/20 hover:bg-white/30 px-3 py-1 text-xs font-semibold transition-colors"
             >
-              <RefreshCw className="h-3 w-3" />
-              <span>Coba Hubungkan Ulang</span>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Muat Ulang</span>
             </button>
           </div>
         )}
 
-        {/* Top Header */}
-        <header className="flex h-18 shrink-0 items-center justify-between border-b border-slate-800/80 bg-slate-950/80 px-4 sm:px-6 backdrop-blur-xl z-30">
-          <div className="flex items-center gap-3">
-            {/* Mobile Hamburger Toggle */}
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6 z-30 print-hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white lg:hidden transition-colors cursor-pointer"
-              aria-label="Buka Menu"
+              className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-line bg-elevated text-ink-secondary hover:text-ink lg:hidden transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Buka menu navigasi"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-base sm:text-lg font-bold text-white tracking-tight truncate max-w-44 sm:max-w-md">
+            <div className="flex items-center gap-2 min-w-0">
+              <p
+                className="text-sm sm:text-base font-bold text-ink tracking-tight truncate"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
                 {companyName}
-              </h1>
-              <span className="hidden sm:inline-flex rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-400 border border-amber-500/20">
-                {typeLabels[businessType] || businessType}
+              </p>
+              <span className="hidden sm:inline-flex shrink-0 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-accent-text border border-[var(--accent-border)]">
+                {businessLabel}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Quick Kasir Shortcut CTA */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <Link
               href="/sales"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 px-3.5 py-2 text-xs font-bold shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+              className={buttonVariants({
+                variant: 'primary',
+                size: 'sm',
+                className: 'px-3 sm:px-3.5',
+              })}
             >
-              <Zap className="h-3.5 w-3.5 fill-current" />
-              <span className="hidden sm:inline">Buka Kasir Cepat</span>
+              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Kasir POS</span>
               <span className="sm:hidden">Kasir</span>
             </Link>
 
-            {/* Connectivity Status Badge */}
+            <ThemeToggle />
+
             <div
-              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium ${
+              className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium ${
                 isOffline
-                  ? 'bg-red-500/10 border-red-500/30 text-red-400'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-300'
+                  ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-danger'
+                  : 'bg-elevated border-line text-ink-secondary'
               }`}
             >
-              <span className="relative flex h-2 w-2">
-                <span
-                  className={`animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                    isOffline ? 'bg-red-400' : 'bg-emerald-400'
-                  }`}
-                />
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    isOffline ? 'bg-red-500' : 'bg-emerald-500'
-                  }`}
-                />
-              </span>
+              <span
+                className={`inline-flex h-2 w-2 rounded-full ${isOffline ? 'bg-danger' : 'bg-success'}`}
+                aria-hidden="true"
+              />
               {isOffline ? (
                 <>
-                  <WifiOff className="h-3 w-3 text-red-400" />
-                  <span>Mode Offline</span>
+                  <WifiOff className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                  <span>Offline</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3 text-emerald-400" />
-                  <span>Tersambung (WIB)</span>
+                  <Wifi className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                  <span>WIB Aktif</span>
                 </>
               )}
             </div>
 
-            {/* User Avatar */}
-            <div className="flex items-center gap-2.5 pl-2 border-l border-slate-800">
-              <div className="hidden text-right lg:block">
-                <p className="text-xs font-bold text-slate-200 leading-tight">{userName}</p>
-                <p className="text-[10px] font-semibold text-slate-400">
-                  {userRole === 'OWNER' ? 'Pemilik Toko' : 'Staff Toko'}
+            <div className="hidden sm:flex items-center gap-2.5 pl-2 border-l border-line">
+              <div className="hidden text-right md:block">
+                <p className="text-xs font-bold text-ink leading-tight">{userName}</p>
+                <p className="text-[11px] font-medium text-ink-muted">
+                  {userRole === 'OWNER' ? 'Pemilik Toko' : 'Kasir / Staf'}
                 </p>
               </div>
               <div
                 title={userName}
-                className="h-9 w-9 rounded-xl bg-linear-to-tr from-amber-500 to-orange-500 border border-amber-400/40 flex items-center justify-center text-xs font-black text-slate-950 shadow-md shadow-amber-500/20 cursor-default select-none"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-xs font-extrabold text-accent-fg select-none"
               >
                 {initials}
               </div>
@@ -193,20 +186,24 @@ export function DashboardShell({
           </div>
         </header>
 
-        {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,var(--tw-gradient-stops))] from-slate-900/90 via-slate-950 to-slate-950 p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 overflow-y-auto bg-canvas p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
           <div className="mx-auto max-w-7xl">{children}</div>
         </main>
+
+        <MobileBottomNav
+          userRole={userRole}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+          criticalStockCount={criticalStockCount}
+        />
       </div>
 
-      {/* First-Time Onboarding Wizard */}
       <OnboardingWizard
         isOpen={isOnboardingOpen}
         onClose={() => setIsOnboardingOpen(false)}
         companyName={companyName}
-        businessType={typeLabels[businessType] || businessType}
+        businessType={businessType}
+        businessLabel={businessLabel}
       />
     </div>
   );
 }
-

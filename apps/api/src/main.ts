@@ -1,8 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import helmet from 'helmet';
-import { standardHelmetOptions } from '@ai-coo/security';
+import { standardCorsOptions, standardHelmetOptions } from '@ai-coo/security';
 import { Logger } from '@ai-coo/logger';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -14,7 +16,6 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   const configService = app.get(ConfigService);
-  // Fail fast in production if JWT_SECRET is missing
   resolveJwtSecret(configService);
 
   const port = configService.get<number>('API_PORT', 3001);
@@ -26,11 +27,22 @@ async function bootstrap() {
         .map((o) => o.trim())
     : [frontendUrl];
 
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const incomingId = req.headers['x-correlation-id'];
+    const correlationId =
+      typeof incomingId === 'string' && incomingId.trim().length > 0
+        ? incomingId.trim()
+        : randomUUID();
+    req.headers['x-correlation-id'] = correlationId;
+    res.setHeader('X-Correlation-Id', correlationId);
+    next();
+  });
+
   app.use(helmet(standardHelmetOptions));
 
   app.enableCors({
+    ...standardCorsOptions,
     origin: allowedOrigins,
-    credentials: true,
   });
 
   app.useGlobalFilters(new HttpExceptionFilter());
@@ -39,8 +51,8 @@ async function bootstrap() {
   if (configService.get<string>('NODE_ENV') !== 'production') {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('AI COO API')
-      .setDescription('AI Chief Operating Officer for Indonesian UMKM')
-      .setVersion('1.0.0')
+      .setDescription('Platform Operasional & AI Chief Operating Officer untuk UMKM Indonesia')
+      .setVersion('2.0.0')
       .addBearerAuth()
       .build();
 

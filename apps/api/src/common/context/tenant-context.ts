@@ -1,19 +1,32 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
-export class TenantContext {
-  private static storage = new AsyncLocalStorage<string>();
+export interface TenantStore {
+  companyId: string;
+  userId?: string;
+  role?: string;
+}
 
-  /**
-   * Run a function within a tenant context.
-   */
-  static run<T>(companyId: string, fn: () => T): T {
-    return this.storage.run(companyId, fn);
+export class TenantContext {
+  private static storage = new AsyncLocalStorage<TenantStore>();
+
+  static run<T>(context: string | TenantStore, fn: () => T): T {
+    const store: TenantStore = typeof context === 'string' ? { companyId: context } : context;
+    return this.storage.run(store, fn);
   }
 
-  /**
-   * Retrieve the current company ID from the async storage context.
-   */
-  static getCompanyId(): string | undefined {
+  static getStore(): TenantStore | undefined {
     return this.storage.getStore();
+  }
+
+  static getCompanyId(): string | undefined {
+    return this.storage.getStore()?.companyId;
+  }
+
+  static getUserId(): string | undefined {
+    return this.storage.getStore()?.userId;
+  }
+
+  static getRole(): string | undefined {
+    return this.storage.getStore()?.role;
   }
 }

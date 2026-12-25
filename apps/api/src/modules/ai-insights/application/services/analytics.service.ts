@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { FastMovingProductStat } from '@ai-coo/shared-types';
 import { Money } from '../../../../common/domain/value-objects/money.vo';
+import { getWibStartOfDay } from '../../../../common/utils/wib-date.util';
 
 export interface AnalyticsCustomer {
   id?: string;
@@ -47,14 +48,17 @@ export interface AggregatedMetrics {
     percentageChange: number;
   };
   topCustomer: {
+    id?: string;
     name: string;
     totalSpent: number;
   } | null;
   atRiskCustomers: Array<{
+    id?: string;
     name: string;
     daysSinceLastPurchase: number;
   }>;
   lowStockProducts: Array<{
+    id: string;
     name: string;
     stockQuantity: number;
   }>;
@@ -87,17 +91,18 @@ function parseDate(value: Date | string | null | undefined): Date {
 export class AnalyticsService {
   aggregate(data: AnalyticsInput): AggregatedMetrics {
     const now = new Date();
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const todayWibStart = getWibStartOfDay(now);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const sevenDaysAgoWib = new Date(todayWibStart.getTime() - 6 * dayMs);
+    const fourteenDaysAgoWib = new Date(todayWibStart.getTime() - 13 * dayMs);
+    const thirtyDaysAgoWib = new Date(todayWibStart.getTime() - 29 * dayMs);
 
     const activeSales = data.sales.filter((s) => s.status !== 'VOIDED');
 
-    // 1. Revenue Trend (last 7 days vs 7 days before that)
-    const curPeriodSales = activeSales.filter((s) => parseDate(s.date) >= sevenDaysAgo);
+    const curPeriodSales = activeSales.filter((s) => parseDate(s.date) >= sevenDaysAgoWib);
     const prevPeriodSales = activeSales.filter((s) => {
       const d = parseDate(s.date);
-      return d < sevenDaysAgo && d >= fourteenDaysAgo;
+      return d < sevenDaysAgoWib && d >= fourteenDaysAgoWib;
     });
 
     const curRevenue = curPeriodSales.reduce((sum, s) => sum + parseNumber(s.amount), 0);
@@ -109,8 +114,7 @@ export class AnalyticsService {
       pctChange = 100;
     }
 
-    // 2. Top Customer & Unpaid Kasbon Total
-    let topCustomer: { name: string; totalSpent: number } | null = null;
+    let topCustomer: { id?: string; name: string; totalSpent: number } | null = null;
     if (data.customers.length > 0) {
       const sortedCustomers = [...data.customers].sort(
         (a, b) => parseNumber(b.totalSpent) - parseNumber(a.totalSpent),
@@ -118,6 +122,7 @@ export class AnalyticsService {
       const top = sortedCustomers[0];
       if (top && parseNumber(top.totalSpent) > 0) {
         topCustomer = {
+          id: top.id,
           name: top.name,
           totalSpent: parseNumber(top.totalSpent),
         };
@@ -129,32 +134,30 @@ export class AnalyticsService {
       0,
     );
 
-    // 3. At Risk Customers (no purchase in 14+ days)
     const atRiskCustomers = data.customers
       .filter((c) => {
         if (!c.lastPurchaseAt) return false;
-        const lastP = parseDate(c.lastPurchaseAt);
-        return lastP < fourteenDaysAgo;
+        return parseDate(c.lastPurchaseAt) < fourteenDaysAgoWib;
       })
       .map((c) => {
         const lastP = parseDate(c.lastPurchaseAt);
-        const diffTime = Math.abs(now.getTime() - lastP.getTime());
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        const diffDays = Math.ceil(Math.abs(now.getTime() - lastP.getTime()) / dayMs);
         return {
+          id: c.id,
           name: c.name,
           daysSinceLastPurchase: diffDays,
         };
       });
 
-    // 4. Low Stock Products (stock < minStockLevel or < 15)
+    // Unified threshold matching DashboardService and ProductsClientView: <= minStockLevel (default 10)
     const lowStockProducts = data.products
-      .filter((p) => p.stockQuantity < (p.minStockLevel ?? 15))
+      .filter((p) => p.stockQuantity <= (p.minStockLevel ?? 10))
       .map((p) => ({
+        id: p.id,
         name: p.name,
         stockQuantity: p.stockQuantity,
       }));
 
-    // 5. Fastest Moving Products (O(1) product lookup via Map) + Gross Profit
     const productMap = new Map<string, AnalyticsProduct>();
     for (const p of data.products) {
       productMap.set(p.id, p);
@@ -164,7 +167,7 @@ export class AnalyticsService {
       string,
       { productId: string; name: string; unitsSold: number; revenue: number; stockQuantity: number }
     >();
-    const recent30DaysSales = activeSales.filter((s) => parseDate(s.date) >= thirtyDaysAgo);
+    const recent30DaysSales = activeSales.filter((s) => parseDate(s.date) >= thirtyDaysAgoWib);
 
     let hasCostData = false;
     let totalRevenue30d = 0;
@@ -238,7 +241,7 @@ export class AnalyticsService {
         : null,
       topProducts: rankedProducts.slice(0, 5),
       unpaidKasbonTotal,
-      estimatedGrossProfit30d: hasCostData ? Math.max(totalRevenue30d - totalCost30d, 0) : null,
+      estimatedGrossProfit30d: hasCostData ? totalRevenue30d - totalCost30d : null,
     };
   }
 }

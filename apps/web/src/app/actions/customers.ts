@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { fetchApi } from '../../lib/api';
 import { getToken } from './auth';
+import { Customer } from '@ai-coo/shared-types';
 
 export async function createCustomerAction(formData: FormData) {
   try {
@@ -10,13 +11,13 @@ export async function createCustomerAction(formData: FormData) {
     if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
 
     const dto = {
-      name: formData.get('name') as string,
-      email: (formData.get('email') as string) || undefined,
-      phone: (formData.get('phone') as string) || undefined,
-      address: (formData.get('address') as string) || undefined,
+      name: String(formData.get('name') || '').trim(),
+      email: (formData.get('email') as string)?.trim() || undefined,
+      phone: (formData.get('phone') as string)?.trim() || undefined,
+      address: (formData.get('address') as string)?.trim() || undefined,
     };
 
-    await fetchApi('/customers', {
+    const customer = await fetchApi<Customer>('/customers', {
       method: 'POST',
       body: JSON.stringify(dto),
       token,
@@ -25,11 +26,11 @@ export async function createCustomerAction(formData: FormData) {
     revalidatePath('/customers');
     revalidatePath('/sales');
     revalidatePath('/dashboard');
-    return { success: true };
+    return { success: true, customer };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal menambahkan pelanggan',
+      error: error instanceof Error ? error.message : 'Gagal menambahkan pelanggan.',
     };
   }
 }
@@ -40,10 +41,10 @@ export async function updateCustomerAction(id: string, formData: FormData) {
     if (!token) throw new Error('Sesi berakhir, silakan login ulang.');
 
     const dto = {
-      name: (formData.get('name') as string) || undefined,
-      email: (formData.get('email') as string) ?? '',
-      phone: (formData.get('phone') as string) ?? '',
-      address: (formData.get('address') as string) ?? '',
+      name: (formData.get('name') as string)?.trim() || undefined,
+      email: (formData.get('email') as string)?.trim() ?? '',
+      phone: (formData.get('phone') as string)?.trim() ?? '',
+      address: (formData.get('address') as string)?.trim() ?? '',
     };
 
     await fetchApi(`/customers/${id}`, {
@@ -58,7 +59,7 @@ export async function updateCustomerAction(id: string, formData: FormData) {
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal memperbarui data pelanggan',
+      error: error instanceof Error ? error.message : 'Gagal memperbarui data pelanggan.',
     };
   }
 }
@@ -74,12 +75,13 @@ export async function deleteCustomerAction(id: string) {
     });
 
     revalidatePath('/customers');
+    revalidatePath('/sales');
     revalidatePath('/dashboard');
     return { success: true };
   } catch (error: unknown) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Gagal menghapus pelanggan',
+      error: error instanceof Error ? error.message : 'Gagal menghapus pelanggan.',
     };
   }
 }

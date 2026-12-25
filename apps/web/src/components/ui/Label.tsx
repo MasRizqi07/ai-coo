@@ -10,17 +10,20 @@ const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
     <label
       ref={ref}
       className={cn(
-        'text-xs font-semibold tracking-wide uppercase text-slate-300 peer-disabled:cursor-not-allowed peer-disabled:opacity-70 inline-flex items-center gap-1',
+        'text-xs font-semibold tracking-wide text-ink-secondary peer-disabled:cursor-not-allowed peer-disabled:opacity-70 inline-flex items-center gap-1',
         className,
       )}
       {...props}
     >
       {children}
-      {required && <span className="text-amber-400 font-bold">*</span>}
+      {required && (
+        <span className="text-danger font-bold" aria-hidden="true">
+          *
+        </span>
+      )}
     </label>
   ),
 );
 Label.displayName = 'Label';
 
 export { Label };
-

@@ -2,26 +2,37 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@ai-coo/logger';
 import { OpenAI } from 'openai';
-import { IAIProvider } from '../../domain/services/ai-provider.interface';
+import { AIProviderResult, IAIProvider } from '../../domain/services/ai-provider.interface';
 
 @Injectable()
 export class OpenAiProvider implements IAIProvider {
-  private readonly openai: OpenAI;
+  private readonly openai: OpenAI | null;
+  private readonly apiKey: string | null;
   private readonly logger = new Logger({ service: 'OpenAiProvider' });
 
   constructor(private readonly configService: ConfigService) {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY') || 'sk-fake-key-for-tests';
-    this.openai = new OpenAI({ apiKey, timeout: 15000 });
+    const rawKey = this.configService.get<string>('OPENAI_API_KEY')?.trim() || '';
+    const isUsable =
+      rawKey.length > 10 && !rawKey.includes('your-openai-api-key') && !rawKey.includes('fake-key');
+    this.apiKey = isUsable ? rawKey : null;
+    this.openai = isUsable ? new OpenAI({ apiKey: rawKey, timeout: 15000 }) : null;
   }
 
-  async generateInsight(prompt: string, schema?: Record<string, unknown>): Promise<string> {
+  async generateInsight(
+    prompt: string,
+    schema?: Record<string, unknown>,
+  ): Promise<AIProviderResult> {
+    if (!this.openai || !this.apiKey) {
+      throw new Error('OPENAI_API_KEY belum dikonfigurasi; melewati pemanggilan LLM.');
+    }
+
     const response = await this.openai.chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [
         {
           role: 'system',
           content:
-            'You are an expert Chief Operating Officer assistant. Analyze daily metrics and compile JSON operations insights for Indonesian UMKM in Bahasa Indonesia. NEVER invent any entity names or numbers not supplied.',
+            'Anda adalah asisten Chief Operating Officer untuk UMKM Indonesia. Analisis metrik harian dan susun insight operasional JSON dalam Bahasa Indonesia tanpa em dash. Dilarang mengarang nama produk, nama pelanggan, atau angka baru di luar data input.',
         },
         {
           role: 'user',
@@ -40,14 +51,22 @@ export class OpenAiProvider implements IAIProvider {
         : { type: 'json_object' },
     });
 
+    const promptTokens = response.usage?.prompt_tokens ?? null;
+    const completionTokens = response.usage?.completion_tokens ?? null;
+
     if (response.usage) {
       this.logger.info('OpenAI insight completion usage', {
         model: response.model,
-        promptTokens: response.usage.prompt_tokens,
-        completionTokens: response.usage.completion_tokens,
+        promptTokens,
+        completionTokens,
       });
     }
 
-    return response.choices[0]?.message?.content || '';
+    return {
+      content: response.choices[0]?.message?.content || '',
+      modelUsed: response.model || 'gpt-4o-mini',
+      promptTokens,
+      completionTokens,
+    };
   }
 }

@@ -1,8 +1,22 @@
-import { Controller, Get, Post, Query, UseInterceptors, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseInterceptors,
+  UsePipes,
+} from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { Role } from '@ai-coo/shared-types';
+import { Role, UpdateInsightActionStatusDto } from '@ai-coo/shared-types';
+import { updateInsightActionStatusSchema } from '@ai-coo/validation';
 import { TenantInterceptor } from '../../../../common/interceptors/tenant.interceptor';
 import { Roles } from '../../../../common/decorators/roles.decorator';
+import { ZodValidationPipe } from '../../../../common/pipes/zod-validation.pipe';
 import { GenerateInsightsUseCase } from '../../application/use-cases/generate-insights.use-case';
 import { AuthenticatedRequest } from '../../../../common/types/authenticated-request.interface';
 
@@ -38,8 +52,29 @@ export class AiInsightsController {
   }
 
   @Get('velocity')
-  @ApiOperation({ summary: 'Get real fast-moving product velocity statistics (30 days)' })
+  @ApiOperation({
+    summary: 'Get fast-moving product velocity statistics from CQRS projection (30 days)',
+  })
   async getVelocity(@Req() req: AuthenticatedRequest) {
     return this.generateInsightsUseCase.getProductVelocity(req.user.companyId);
+  }
+
+  @Patch(':insightId/actions/:actionIndex')
+  @UsePipes(new ZodValidationPipe(updateInsightActionStatusSchema))
+  @ApiOperation({ summary: 'Persist completion status of an AI tactical action item' })
+  async updateActionStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('insightId') insightId: string,
+    @Param('actionIndex', ParseIntPipe) actionIndex: number,
+    @Body() dto: UpdateInsightActionStatusDto,
+  ) {
+    return this.generateInsightsUseCase.updateActionStatus(
+      req.user.companyId,
+      insightId,
+      actionIndex,
+      dto.status,
+      req.user.sub,
+      dto.notes,
+    );
   }
 }

@@ -4,7 +4,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15.5-black.svg)](https://nextjs.org/)
 [![NestJS](https://img.shields.io/badge/NestJS-11.0-ea2845.svg)](https://nestjs.com/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4.0-38bdf8.svg)](https://tailwindcss.com/)
-[![Prisma ORM](https://img.shields.io/badge/Prisma-6.2-2d3748.svg)](https://www.prisma.io/)
+[![Prisma ORM](https://img.shields.io/badge/Prisma-5.22-2d3748.svg)](https://www.prisma.io/)
 [![BullMQ](https://img.shields.io/badge/BullMQ-5.79-orange.svg)](https://bullmq.io/)
 [![License](https://img.shields.io/badge/License-Proprietary-amber.svg)](#)
 
@@ -18,10 +18,9 @@ Untuk tinjauan mendalam mengenai setiap aspek platform, silakan merujuk ke dokum
 
 | Dokumen | Tautan | Deskripsi |
 | :--- | :--- | :--- |
-| **Product Requirements Document** | [PRD.md](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/PRD.md) | Kebutuhan produk lengkap, persona pengguna, metrik keberhasilan (OKRs), dan roadmap. |
-| **System Architecture** | [Architecture.md](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/Architecture.md) | Arsitektur Clean Architecture, isolasi multi-tenant, BullMQ worker, ERD, dan topologi produksi. |
-| **UI/UX & Product Design** | [Design.md](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/Design.md) | Spesifikasi layar lengkap, alur pengguna (*User Journeys*), POS checkout, dan struk digital. |
-| **Design System & Tokens** | [Design_System.md](file:///d:/MY%20CODE/ANTIGRAVITY/01-production/ai-coo/Design_System.md) | Palet warna Tailwind v4, tipografi, komponen UI, token gerak (*Framer Motion*), dan lokalisasi IDR. |
+| **Product Requirements Document** | [PRD.md](./PRD.md) | Kebutuhan produk lengkap, persona pengguna, metrik keberhasilan (OKRs), dan roadmap. |
+| **System Architecture** | [Architecture.md](./Architecture.md) | Arsitektur Clean Architecture, isolasi multi-tenant, BullMQ worker, ERD, dan topologi produksi. |
+| **Unified Design System** | [DESIGN.md](./DESIGN.md) | Arah visual Nusantara Ledger, token dual-theme Dark/Light terverifikasi WCAG AA, tipografi, dan komponen UI. |
 
 ---
 
@@ -59,7 +58,7 @@ Untuk tinjauan mendalam mengenai setiap aspek platform, silakan merujuk ke dokum
 | **Frontend Web** | Next.js 15 (App Router), React 19, TypeScript | Server Components, Server Actions, Client Views |
 | **Styling & Motion** | Tailwind CSS v4, Framer Motion, Lucide React | Glassmorphism, Dark-mode first, Micro-animations |
 | **Backend API** | NestJS 11, TypeScript, Express | Clean Architecture, Modular DDD, Zod Validation Pipe |
-| **Database & ORM** | PostgreSQL 16, Prisma ORM 6.2 | Skema relasional, ACID Transactions, Soft Deletes |
+| **Database & ORM** | PostgreSQL 16, Prisma ORM 5.22 | Skema relasional, ACID Transactions, Row-Level Security, Soft Deletes |
 | **Caching & Queues** | Redis 7, BullMQ 5.79 | Antrean background worker harian & cache insight |
 | **AI Engine** | OpenAI API (`gpt-4o-mini`) | Structured JSON Output (`json_schema`), Prompt terisolasi |
 | **Monorepo Engine**| pnpm Workspaces, Turborepo 2.9 | Build caching, task orchestration, parallel execution |
